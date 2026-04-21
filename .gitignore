@@ -10,6 +10,7 @@ pnpm-lock.yaml
 var/uploads/*
 !var/uploads/.gitkeep
 var/db/
+prisma/var/
 parser/.venv/
 parser/.python-version
 __pycache__/
