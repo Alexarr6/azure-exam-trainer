@@ -42,4 +42,9 @@ Se dejó el repo arrancable con una web Next.js 15 + TypeScript, persistencia Pr
 
 ## Resumen git
 - Branch: `iter/001`
-- Rollback/review hint after this run: revisar los commits atómicos creados en esta pasada con `git log --oneline -n 5`
+- Últimos commits:
+  - `881b941` chore: lock parser python dependencies
+  - `67038fb` feat: add pdf ingestion and structured parser mvp
+  - `f478bc7` feat: define normalized schema and local persistence
+  - `2150616` chore: bootstrap web and parser workspaces with quality gates
+- Rollback/review hint: `f478bc7` deja la base de datos/contrato lista; `2150616` deja el bootstrap mínimo; `881b941` es el último commit de cierre para reproducibilidad Python.
