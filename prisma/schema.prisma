@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum DocumentStatus {
+  uploaded
+  parsed
+  needs_review
+  approved
+  practice_ready
+  parse_failed
+}
+
+model Document {
+  id              String          @id @default(cuid())
+  title           String
+  examCode        String?
+  fileName        String
+  filePath        String
+  sha256          String          @unique
+  status          DocumentStatus  @default(uploaded)
+  parserVersion   String?
+  pageCount       Int?
+  detectedCount   Int             @default(0)
+  lowConfidenceCount Int          @default(0)
+  notes           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  questions       Question[]
+  practiceSessions PracticeSession[]
+}
+
+model Question {
+  id                String      @id @default(cuid())
+  documentId        String
+  sourcePage        Int?
+  sourceOrdinal     Int
+  questionText      String
+  explanation       String?
+  finalAnswer       String?
+  referencesRaw     String?
+  references        Json?
+  parseConfidence   Float       @default(0)
+  needsReview       Boolean     @default(true)
+  reviewStatus      String      @default("needs_review")
+  manuallyEdited    Boolean     @default(false)
+  topic             String?
+  fingerprint       String
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  document          Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  options           Option[]
+  attempts          PracticeAttempt[]
+
+  @@unique([documentId, fingerprint])
+  @@index([documentId, reviewStatus])
+}
+
+model Option {
+  id          String    @id @default(cuid())
+  questionId  String
+  label       String
+  text        String
+  isCorrect   Boolean   @default(false)
+  displayOrder Int
+  question    Question  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, displayOrder])
+}
+
+model PracticeSession {
+  id           String            @id @default(cuid())
+  documentId   String?
+  filterTopic  String?
+  startedAt    DateTime          @default(now())
+  completedAt  DateTime?
+  totalQuestions Int             @default(0)
+  correctAnswers Int             @default(0)
+  document     Document?         @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  attempts     PracticeAttempt[]
+}
+
+model PracticeAttempt {
+  id                String           @id @default(cuid())
+  practiceSessionId String
+  questionId        String
+  selectedOptionIds Json?
+  isCorrect         Boolean?
+  createdAt         DateTime         @default(now())
+  practiceSession   PracticeSession  @relation(fields: [practiceSessionId], references: [id], onDelete: Cascade)
+  question          Question         @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([practiceSessionId])
+  @@index([questionId])
+}
