@@ -27,12 +27,15 @@ export async function getDocument(documentId: string) {
   });
 }
 
-export async function persistParsedDocument(input: {
+type DocumentBaseInput = {
   title: string;
   examCode?: string | null;
   fileName: string;
   filePath: string;
   sha256: string;
+};
+
+export async function persistParsedDocument(input: DocumentBaseInput & {
   payload: ParseDocumentPayload;
 }) {
   const { payload } = input;
@@ -134,6 +137,40 @@ export async function persistParsedDocument(input: {
     }
 
     return document;
+  });
+}
+
+export async function persistParseFailure(input: DocumentBaseInput & { notes: string }) {
+  const existing = await prisma.document.findUnique({ where: { sha256: input.sha256 } });
+
+  if (existing) {
+    return prisma.document.update({
+      where: { id: existing.id },
+      data: {
+        title: input.title,
+        examCode: input.examCode,
+        fileName: input.fileName,
+        filePath: input.filePath,
+        status: DocumentStatus.parse_failed,
+        notes: input.notes,
+        parserVersion: null,
+        pageCount: null,
+        detectedCount: 0,
+        lowConfidenceCount: 0,
+      },
+    });
+  }
+
+  return prisma.document.create({
+    data: {
+      title: input.title,
+      examCode: input.examCode,
+      fileName: input.fileName,
+      filePath: input.filePath,
+      sha256: input.sha256,
+      status: DocumentStatus.parse_failed,
+      notes: input.notes,
+    },
   });
 }
 

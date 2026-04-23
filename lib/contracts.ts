@@ -11,7 +11,7 @@ export const normalizedQuestionSchema = z.object({
   sourcePage: z.number().int().positive().nullable().optional(),
   sourceOrdinal: z.number().int().positive(),
   questionText: z.string().min(1),
-  options: z.array(normalizedOptionSchema).min(1),
+  options: z.array(normalizedOptionSchema).default([]),
   finalAnswer: z.string().nullable().optional(),
   explanation: z.string().nullable().optional(),
   references: z.array(z.string()).default([]),

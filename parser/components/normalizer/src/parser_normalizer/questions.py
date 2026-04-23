@@ -4,7 +4,13 @@ from parser_contracts import ParseMetrics, ParsedDocument, ParsedOption, ParsedQ
 
 QUESTION_RE = re.compile(r"(?im)^\s*(?:question\s+)?(?P<number>\d+)[\).:-]\s*(?P<body>.+)$")
 OPTION_RE = re.compile(r"(?im)^\s*(?P<label>[A-D])[\).:-]\s*(?P<body>.+)$")
-FINAL_ANSWER_RE = re.compile(r"(?im)^\s*answer\s*[:\-]\s*(?P<body>.+)$")
+INLINE_OPTION_RE = re.compile(
+    r"(?i)(?<!\w)(?P<label>[A-D])[\).:-]\s*(?P<body>.+?)(?=(?:\s+[A-D][\).:-]\s+)|(?:\s+(?:answer|correct\s+answer|explanation|references?|topic)\s*[:\-])|$)"
+)
+FINAL_ANSWER_RE = re.compile(r"(?im)^\s*(?:answer|correct\s+answer)\s*[:\-]\s*(?P<body>.+)$")
+INLINE_FINAL_ANSWER_RE = re.compile(
+    r"(?i)(?:^|\s)(?:answer|correct\s+answer)\s*[:\-]\s*(?P<body>[A-D](?:\s*[,/]\s*[A-D])*)"
+)
 EXPLANATION_RE = re.compile(
     r"(?is)(?:^|\n)explanation\s*[:\-]\s*(?P<body>.+?)(?=(?:\nreferences?\s*[:\-])|\Z)"
 )
@@ -12,6 +18,27 @@ REFERENCES_RE = re.compile(
     r"(?is)(?:^|\n)references?\s*[:\-]\s*(?P<body>.+?)(?=(?:\ntopic\s*[:\-])|\Z)"
 )
 TOPIC_RE = re.compile(r"(?im)^\s*topic\s*[:\-]\s*(?P<body>.+)$")
+METADATA_PREFIXES = ("explanation", "references", "topic")
+
+
+def _is_metadata_line(line: str) -> bool:
+    lowered = line.lower()
+    return FINAL_ANSWER_RE.match(line) is not None or any(
+        lowered.startswith(prefix) for prefix in METADATA_PREFIXES
+    )
+
+
+def _extract_inline_options(lines: list[str]) -> list[ParsedOption]:
+    candidate_lines = [line for line in lines if not _is_metadata_line(line)]
+    inline_candidates = " ".join(candidate_lines)
+    return [
+        ParsedOption(
+            label=option_match.group("label").upper(),
+            text=option_match.group("body").strip(),
+            display_order=order,
+        )
+        for order, option_match in enumerate(INLINE_OPTION_RE.finditer(inline_candidates), start=1)
+    ]
 
 
 def normalize_document(pages: list[dict[str, object]]) -> ParsedDocument:
@@ -47,7 +74,13 @@ def normalize_document(pages: list[dict[str, object]]) -> ParsedDocument:
                     )
                 )
 
-            final_answer_match = FINAL_ANSWER_RE.search(chunk)
+            if not options:
+                options = _extract_inline_options(lines[1:])
+
+            if not options and lines:
+                options = _extract_inline_options(lines)
+
+            final_answer_match = FINAL_ANSWER_RE.search(chunk) or INLINE_FINAL_ANSWER_RE.search(chunk)
             explanation_match = EXPLANATION_RE.search(chunk)
             references_match = REFERENCES_RE.search(chunk)
             topic_match = TOPIC_RE.search(chunk)
@@ -73,7 +106,7 @@ def normalize_document(pages: list[dict[str, object]]) -> ParsedDocument:
                     if item.strip()
                 ]
 
-            confidence = 0.45
+            confidence = 0.35
             if options:
                 confidence += 0.2
             if final_answer:
@@ -88,6 +121,7 @@ def normalize_document(pages: list[dict[str, object]]) -> ParsedDocument:
                 warnings.append(
                     f"Page {page_number}: question {match.group('number')} has no options"
                 )
+                confidence = min(confidence, 0.4)
 
             questions.append(
                 ParsedQuestion(
@@ -97,11 +131,9 @@ def normalize_document(pages: list[dict[str, object]]) -> ParsedDocument:
                         line
                         for line in question_lines
                         if not OPTION_RE.match(line)
-                        and not FINAL_ANSWER_RE.match(line)
-                        and not line.lower().startswith("explanation")
-                        and not line.lower().startswith("references")
-                        and not line.lower().startswith("topic")
+                        and not _is_metadata_line(line)
                         and not line.startswith("-")
+                        and line not in {option.text for option in options}
                     ),
                     options=options,
                     final_answer=final_answer,

@@ -1,6 +1,6 @@
 - State: DONE
-- Current phase: Fase 1 complete, Fase 2 complete, Fase 3 textual MVP complete
-- Last update: 2026-04-21 17:34 UTC
+- Current phase: Fase 3 textual MVP hardened for incomplete-question ingestion
+- Last update: 2026-04-23 12:44 UTC
 
 ## Progress log
 - [x] Reviewed repo guidance, approved plan and stack context
@@ -13,10 +13,12 @@
 - [x] Implemented upload route, parser bridge, persistence layer and review/practice MVP pages
 - [x] Ran the verification suite successfully
 - [x] Generated a controlled sample PDF and completed a real ingestion smoke test into SQLite
+- [x] Hardened parser/upload flow so incomplete questions no longer crash ingestion, added debug dumps and clearer upload failures
 - [ ] Optional next: add manual review editing actions and stronger topic/session workflows
 
 ## Blockers
-- None
+- Local parser verification beyond code inspection is currently limited because the checked-in parser virtualenv points at a missing Python 3.12/`uv` runtime.
 
 ## Next steps
 - Implement explicit manual editing workflow and no-overwrite policy for manually approved questions on reingestion
+- Repair the local Python 3.12/`uv` runtime wiring in this workspace so parser-side pytest/ruff can run reproducibly again

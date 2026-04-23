@@ -1,50 +1,37 @@
 # RESULTS.md
 
 ## Resumen de entrega
-Se dejó el repo arrancable con una web Next.js 15 + TypeScript, persistencia Prisma + SQLite y un parser Python 3.12 con `uv`, estructura Polylith y PyMuPDF. El MVP ya acepta PDFs locales con texto embebido, extrae preguntas/opciones/respuesta final/explicación/referencias, persiste el resultado y lo muestra en pantallas mínimas de revisión y práctica.
+Se endureció el MVP de ingestión textual para que un PDF real con preguntas incompletas no rompa el upload. La API ahora tolera `options: []` en preguntas reviewables, mejora algo la detección de opciones inline/flattened, genera dumps JSON de debug y deja registros `parse_failed` con contexto útil cuando el parser o el payload fallan.
 
 ## Cambios realizados
-- Bootstrap reproducible de la app web y del workspace Python.
-- Configuración base de calidad: ESLint, TypeScript, Vitest, Ruff, pytest y pre-commit.
-- Esquema Prisma inicial para `Document`, `Question`, `Option`, `PracticeSession` y `PracticeAttempt`.
-- Contrato canónico de datos en `docs/DATA_CONTRACT.md`.
-- API de upload y bridge Node→Python mediante `uv`.
-- Extractor PyMuPDF usando `page.get_text("blocks")` con orden por posición.
-- Normalizador heurístico para preguntas, opciones, answer, explanation, references y topic.
-- Persistencia idempotente por `sha256` de documento y fingerprint de pregunta.
-- Pantallas MVP para ingestión, revisión por documento y vista preliminar de práctica.
+- `lib/contracts.ts`: se relajó el contrato TS para aceptar preguntas reviewables sin opciones detectadas.
+- `parser/components/normalizer/src/parser_normalizer/questions.py`: se mejoraron heurísticas para opciones inline/flattened y `Answer:` inline; además se mantiene baja confianza y warning explícito cuando faltan opciones.
+- `lib/parser.ts`: se añadió `ParserExecutionError` con detalles estructurados para errores de ejecución, JSON inválido o payload inválido.
+- `app/api/documents/upload/route.ts`: el upload ahora devuelve errores 422 más útiles, escribe dumps en `var/debug/` tanto en éxito como en fallo y persiste un `Document` en `parse_failed` cuando no se puede completar la parseada.
+- `lib/documents.ts`: nuevo helper para persistir fallos de parseo sin provocar 500 opacos.
+- Tests ajustados en `tests/contracts.test.ts` y `parser/tests/test_normalizer.py`.
+
+## Diagnóstico del fallo
+- El punto frágil del pipeline estaba en Node→Python→Zod: el normalizador Python devolvía muchas preguntas con `options=[]` cuando el PDF aplanaba opciones en la misma línea o las dejaba poco separadas; después el contrato TS temprano rechazaba esas preguntas y el upload terminaba en error.
+- Además, cuando el parser devolvía algo inválido o fallaba, la API no devolvía suficiente diagnóstico operativo.
 
 ## Evidencias de verificación
-- `pnpm lint` → OK
-- `pnpm typecheck` → OK
-- `pnpm test` → OK
-- `pnpm build` → OK
-- `uv --directory parser run pytest` → OK
-- `uv --directory parser run ruff check .` → OK
-- `uv --directory parser run ruff format --check .` → OK
-- `uv --directory parser run pre-commit run --all-files` → OK
-- Smoke test real:
-  - PDF controlado generado con PyMuPDF en `var/uploads/sample-azure.pdf`
-  - `curl -X POST -F 'examCode=AZ-900' -F 'file=@...sample-azure.pdf;type=application/pdf' http://127.0.0.1:3000/api/documents/upload` → OK
-  - Validación SQLite posterior en `var/db/app.db` → documento `AZ-900` persistido con 1 pregunta, respuesta `B`, topic `Storage`
+- `./node_modules/.bin/vitest run` → OK
+- `./node_modules/.bin/tsc --noEmit` → OK
+- `./node_modules/.bin/eslint .` → FAIL por entorno: falta `eslint-plugin-react-hooks` en la instalación actual.
+- `pnpm test|typecheck|lint` → no ejecutables aquí por problema de Corepack (`/usr/local/share/corepack/v1` no escribible).
+- Parser-side pytest/ruff no verificables en esta sesión: el `.venv` del parser apunta a un runtime Python 3.12/`uv` ausente (`/home/pi/.local/share/uv/...`).
 
 ## Pendientes / limitaciones
-- No hay OCR todavía, solo punto de extensión reportado por métricas.
-- La UI de revisión aún es solo de inspección, no edición manual persistente.
-- La heurística actual asume patrones de pregunta relativamente regulares.
-- La política de no sobrescritura de preguntas editadas manualmente queda preparada en esquema, pero no aplicada todavía en la UI.
+- La heurística sigue siendo MVP: mejora casos inline razonables, pero no cubre layouts arbitrarios ni OCR.
+- No pude re-ejecutar el smoke test real AZ-104 en este entorno por la rotura local del runtime Python 3.12.
+- La UI sigue sin flujo de edición manual; ahora al menos la ingestión no se cae y el material fallido/reviewable queda visible o diagnosticable.
 
 ## Recomendaciones siguientes
-- Añadir edición manual por pregunta y transición explícita de estados `needs_review` → `approved`.
-- Introducir fixtures PDF adicionales con layouts variados para endurecer heurísticas.
-- Añadir topic filtering real y evaluación de respuestas en sesiones de práctica.
-- Implementar adaptador OCR opcional detrás de feature flag local.
+- Reparar la instalación local de `uv`/Python 3.12 y rerunear `pytest`, `ruff` y una ingestión real de AZ-104.
+- Añadir fixture controlado que reproduzca más variantes de opciones flattenizadas.
+- Implementar revisión/edición manual para promover preguntas `needs_review` a `approved`.
 
 ## Resumen git
 - Branch: `iter/001`
-- Últimos commits:
-  - `881b941` chore: lock parser python dependencies
-  - `67038fb` feat: add pdf ingestion and structured parser mvp
-  - `f478bc7` feat: define normalized schema and local persistence
-  - `2150616` chore: bootstrap web and parser workspaces with quality gates
-- Rollback/review hint: `f478bc7` deja la base de datos/contrato lista; `2150616` deja el bootstrap mínimo; `881b941` es el último commit de cierre para reproducibilidad Python.
+- Rollback/review hint: revisar el commit de hardening parser/upload de esta tarea como unidad atómica.
