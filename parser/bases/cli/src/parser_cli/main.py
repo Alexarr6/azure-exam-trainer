@@ -1,8 +1,16 @@
 import json
 import sys
 
+from parser_cli.parse_job import (
+    build_cli_payload,
+    build_job_id,
+    compute_document_sha256,
+    persist_parse_job,
+    utc_now_iso,
+)
 from parser_extractor import (
     ExtractorConfigurationError,
+    ExtractorRuntimeConfig,
     UnsupportedExtractorError,
     build_extractor,
 )
@@ -21,49 +29,30 @@ def main() -> int:
     file_path = sys.argv[1]
     requested_extractor = _parse_extractor_arg(sys.argv[2:])
 
+    runtime_config = ExtractorRuntimeConfig.from_env()
+
     try:
-        extractor = build_extractor(requested_name=requested_extractor)
+        extractor = build_extractor(config=runtime_config, requested_name=requested_extractor)
     except (UnsupportedExtractorError, ExtractorConfigurationError) as exc:
         raise SystemExit(str(exc)) from exc
 
-    parsed = normalize_canonical_document(extractor.extract(file_path).canonical_document)
-    sys.stdout.write(
-        json.dumps(
-            {
-                "parserVersion": parsed.parser_version,
-                "metrics": {
-                    "pageCount": parsed.metrics.page_count,
-                    "questionCount": parsed.metrics.question_count,
-                    "lowConfidenceCount": parsed.metrics.low_confidence_count,
-                    "warnings": parsed.metrics.warnings,
-                    "ocrAvailable": parsed.metrics.ocr_available,
-                },
-                "questions": [
-                    {
-                        "sourcePage": question.source_page,
-                        "sourceOrdinal": question.source_ordinal,
-                        "questionText": question.question_text,
-                        "options": [
-                            {
-                                "label": option.label,
-                                "text": option.text,
-                                "isCorrect": option.is_correct,
-                                "displayOrder": option.display_order,
-                            }
-                            for option in question.options
-                        ],
-                        "finalAnswer": question.final_answer,
-                        "explanation": question.explanation,
-                        "references": question.references,
-                        "parseConfidence": question.parse_confidence,
-                        "needsReview": question.needs_review,
-                        "topic": question.topic,
-                    }
-                    for question in parsed.questions
-                ],
-            }
-        )
+    started_at = utc_now_iso()
+    document_sha256 = compute_document_sha256(file_path)
+    job_id = build_job_id(file_path, document_sha256=document_sha256, started_at=started_at)
+    extract_result = extractor.extract(file_path, job_id=job_id)
+    parsed = normalize_canonical_document(extract_result.canonical_document)
+    completed_at = utc_now_iso()
+    parse_job, _normalized_path = persist_parse_job(
+        file_path=file_path,
+        output_root=runtime_config.output_root,
+        job_id=job_id,
+        document_sha256=document_sha256,
+        extract_result=extract_result,
+        parsed_document=parsed,
+        started_at=started_at,
+        completed_at=completed_at,
     )
+    sys.stdout.write(json.dumps(build_cli_payload(parsed, parse_job)))
     return 0
 
 

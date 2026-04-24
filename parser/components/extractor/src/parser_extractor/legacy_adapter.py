@@ -26,7 +26,7 @@ class LegacyPyMuPDFTextAdapter:
         ),
     )
 
-    def extract(self, file_path: str) -> ExtractResult:
+    def extract(self, file_path: str, *, job_id: str | None = None) -> ExtractResult:
         pages: list[CanonicalPage] = []
         source_name = Path(file_path).name
 

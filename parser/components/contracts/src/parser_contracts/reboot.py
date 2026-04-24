@@ -115,7 +115,7 @@ class ExtractResult(BaseModel):
 class ExtractorAdapter(Protocol):
     descriptor: ExtractorDescriptor
 
-    def extract(self, file_path: str) -> ExtractResult: ...
+    def extract(self, file_path: str, *, job_id: str | None = None) -> ExtractResult: ...
 
 
 LEGACY_PARSER_BASELINE = {
