@@ -57,6 +57,51 @@ def test_normalize_canonical_document_groups_wrapped_option_lines_and_filters_ch
     assert all("Community vote distribution" not in warning for warning in parsed.metrics.warnings)
 
 
+def test_normalize_canonical_document_filters_recurrent_chrome_and_handles_multipage_continuation() -> (
+    None
+):
+    document = CanonicalDocument(
+        source_name="sample.pdf",
+        extractor=ExtractorDescriptor(name="azure_document_intelligence", version="0.1.0"),
+        pages=[
+            CanonicalPage(
+                page_number=1,
+                height=1000,
+                blocks=[
+                    _block(1, 0, "Exam AZ-204", role="header"),
+                    _block(1, 1, "Question 12 You need to enable platform-"),
+                    _block(1, 2, "managed identities for the app."),
+                    _block(1, 3, "A. Assign a system-managed"),
+                    _block(1, 4, "identity"),
+                    _block(1, 5, "1/2", role="footer"),
+                ],
+            ),
+            CanonicalPage(
+                page_number=2,
+                height=1000,
+                blocks=[
+                    _block(2, 0, "Exam AZ-204", role="header"),
+                    _block(2, 1, "B. Rotate the storage account keys"),
+                    _block(2, 2, "Answer: A"),
+                    _block(2, 3, "Most Voted"),
+                    _block(2, 4, "2/2", role="footer"),
+                ],
+            ),
+        ],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert parsed.metrics.question_count == 1
+    assert (
+        parsed.questions[0].question_text
+        == "You need to enable platform-managed identities for the app."
+    )
+    assert parsed.questions[0].options[0].text == "Assign a system-managed identity"
+    assert parsed.questions[0].options[1].text == "Rotate the storage account keys"
+    assert all("Exam AZ-204" not in warning for warning in parsed.metrics.warnings)
+
+
 def test_normalize_canonical_document_warns_for_unmatched_blocks_before_question() -> None:
     document = CanonicalDocument(
         source_name="sample.pdf",

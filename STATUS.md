@@ -1,25 +1,26 @@
 - State: DONE
-- Current phase: Fase 4 inicial completada — selector configurable de extractor, conexión del extractor activo al flujo CLI real y primera segmentación/assembly sobre `CanonicalDocument`
-- Last update: 2026-04-24 13:00 UTC
+- Current phase: Fase 4 reforzada + persistencia end-to-end del `ParseJob` completadas — artifacts coherentes del flujo real, `normalized_questions` persistido y segmentación inicial mejorada para continuidad multi-page/chrome recurrente
+- Last update: 2026-04-24 13:12 UTC
 
 ## Progress log
 - [x] Releído el contexto aprobado (`AGENTS.md`, `PLAN.md`, `docs/PARSER_REBOOT_PROPOSAL.md`) antes de tocar código
-- [x] Añadido selector configurable del extractor activo con whitelist explícita (`legacy_pymupdf_text`, `azure_document_intelligence`)
-- [x] Conectado el extractor configurado al entrypoint CLI real sin romper el schema downstream del payload JSON actual
-- [x] Mantenida separación por capas entre selector/extractor, modelo canónico y normalización downstream
-- [x] Implementada primera capa de segmentación/assembly sobre `CanonicalDocument` con detección inicial de preguntas, agrupación mínima de opciones, supresión básica de chrome y warnings de compatibilidad
-- [x] Añadidos tests del selector, flujo CLI conectado y segmentación/assembly canónicos
-- [x] Actualizada configuración segura en `.env.example` para seleccionar extractor y root de artifacts
+- [x] Mantenido el selector configurable del extractor activo sin romper legacy baseline ni el contrato downstream actual
+- [x] Persistido end-to-end el cierre del flujo CLI con `ParseJob` final, `parse_job.json`, artifact `normalized_questions` y escritura garantizada de `canonical_document` cuando el extractor no lo deja ya persistido
+- [x] Añadida trazabilidad coherente del flujo real con `job_id`, `document_sha256`, warnings normalizados y status final `completed|needs_review`
+- [x] Reforzada la segmentación/assembly canónica con supresión de chrome recurrente entre páginas, filtrado de ruido fino frecuente y join más razonable de continuaciones wrap/multi-page
+- [x] Mantenida separación por capas entre extractor, canonical model, segmentación/assembly y normalized output
+- [x] Añadidos tests de persistencia del parse job/artifacts, flujo CLI conectado y segmentación reforzada multi-page/chrome
 - [x] Ejecutadas verificaciones relevantes en TS y Python
 
 ## Blockers
-- No hay bloqueo de implementación para esta fase inicial del pipeline conectado
-- La llamada real a Azure DI sigue sin verificarse extremo a extremo por falta de credenciales/recurso en este entorno; la conexión quedó cubierta con fixtures/tests y seam de configuración
+- No hay bloqueo funcional para cerrar esta pasada
+- La llamada real a Azure DI sigue sin verificarse extremo a extremo por falta de credenciales/recurso en este entorno; la integración quedó validada por fixtures/tests y seam de configuración
+- Existe un directorio `var/test-pdfs` con ownership `root` ya presente en el repo de trabajo; no afectó a la implementación, pero impide limpiarlo localmente sin permisos elevados
 
 ## Pending approvals
 - Ninguna adicional para cerrar esta pasada
 
 ## Next steps
-- Enriquecer la segmentación/assembly con continuidad multi-page, supresión más robusta de page chrome y mejor detección de stems/opciones fragmentadas
-- Añadir `ParseJob`/artifacts de normalized output al flujo ejecutable para completar la trazabilidad end-to-end
-- Empezar la fase de confidence/review más explícita sobre señales del candidate assembly
+- Empezar scoring más explícito de confidence/review usando señales del candidate assembly y del parse job final
+- Seguir endureciendo segmentación para stems/opciones muy fragmentados y chrome menos repetitivo/obvio
+- Hacer smoke e2e real con Azure DI cuando haya credenciales/recurso disponibles para validar artifacts remotos reales

@@ -25,6 +25,8 @@ OPTION_RE = re.compile(r"(?im)^\s*(?P<label>[A-D])[\).:-]\s*(?P<body>.+)$")
 CHROME_PATTERNS = [
     re.compile(r"(?i)^https?://www\.examtopics\.com/"),
     re.compile(r"(?i)^community vote distribution"),
+    re.compile(r"(?i)^selected answer:?"),
+    re.compile(r"(?i)^most voted"),
     re.compile(r"^\d+\/\d+$"),
 ]
 
@@ -73,12 +75,13 @@ def segment_question_candidates(
     current_page_number: int | None = None
     current_question_number: str | None = None
 
+    recurrent_chrome = _detect_recurrent_chrome(document)
     ordered_blocks = sorted(
         (
             block
             for page in document.pages
             for block in page.blocks
-            if block.text.strip() and not _is_page_chrome(block)
+            if block.text.strip() and not _is_page_chrome(block, recurrent_chrome)
         ),
         key=lambda block: (block.page_number, block.reading_order),
     )
@@ -198,7 +201,7 @@ def assemble_question_candidate(candidate: QuestionCandidate, *, ordinal: int) -
         warnings.append(f"Page {candidate.page_number}: question {label} has no options")
         confidence = min(confidence, 0.45)
 
-    question_text = " ".join(line for line in question_lines if line)
+    question_text = _join_text_parts(question_lines)
     if not question_text:
         label = candidate.question_number or str(ordinal)
         warnings.append(f"Page {candidate.page_number}: question {label} has empty stem")
@@ -233,7 +236,7 @@ def _assemble_options(lines: list[str]) -> list[ParsedOption]:
                 options.append(
                     ParsedOption(
                         label=current_label,
-                        text=" ".join(current_text_parts).strip(),
+                        text=_join_text_parts(current_text_parts),
                         display_order=len(options) + 1,
                     )
                 )
@@ -248,7 +251,7 @@ def _assemble_options(lines: list[str]) -> list[ParsedOption]:
         options.append(
             ParsedOption(
                 label=current_label,
-                text=" ".join(current_text_parts).strip(),
+                text=_join_text_parts(current_text_parts),
                 display_order=len(options) + 1,
             )
         )
@@ -281,8 +284,65 @@ def _normalize_block_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _is_page_chrome(block: CanonicalBlock) -> bool:
+def _normalize_recurrent_chrome_key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", _normalize_block_text(text).lower()).strip()
+
+
+def _detect_recurrent_chrome(document: CanonicalDocument) -> set[str]:
+    occurrences: dict[str, set[int]] = {}
+    edge_flags: dict[str, list[bool]] = {}
+
+    for page in document.pages:
+        total_blocks = len(page.blocks)
+        for index, block in enumerate(page.blocks):
+            text = _normalize_block_text(block.text)
+            key = _normalize_recurrent_chrome_key(text)
+            if not key or len(key) > 80:
+                continue
+            if _is_question_start(block) or OPTION_RE.match(text) or _is_metadata_line(text):
+                continue
+            if len(text.split()) < 2:
+                continue
+
+            occurrences.setdefault(key, set()).add(page.page_number)
+            edge_flags.setdefault(key, []).append(
+                block.role in {"header", "footer"}
+                or index <= 1
+                or index >= max(total_blocks - 2, 0)
+                or _bbox_near_page_edge(block, page)
+            )
+
+    return {
+        key
+        for key, pages in occurrences.items()
+        if len(pages) >= 2 and all(edge_flags.get(key, [False]))
+    }
+
+
+def _bbox_near_page_edge(block: CanonicalBlock, page) -> bool:
+    if not block.bbox:
+        return False
+    if page.height and block.bbox.y + block.bbox.height >= page.height * 0.9:
+        return True
+    if page.height and block.bbox.y <= page.height * 0.1:
+        return True
+    return False
+
+
+def _join_text_parts(parts: list[str]) -> str:
+    joined: list[str] = []
+    for part in [item.strip() for item in parts if item.strip()]:
+        if joined and joined[-1].endswith("-"):
+            joined[-1] = f"{joined[-1]}{part}"
+            continue
+        joined.append(part)
+    return " ".join(joined).strip()
+
+
+def _is_page_chrome(block: CanonicalBlock, recurrent_chrome: set[str]) -> bool:
     if block.role in {"header", "footer"}:
         return True
     text = _normalize_block_text(block.text)
-    return any(pattern.match(text) for pattern in CHROME_PATTERNS)
+    return any(pattern.match(text) for pattern in CHROME_PATTERNS) or (
+        _normalize_recurrent_chrome_key(text) in recurrent_chrome
+    )
