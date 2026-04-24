@@ -1,5 +1,5 @@
 from parser_contracts import ExtractorDescriptor, ParseJob
-from parser_extractor import LegacyPyMuPDFTextAdapter
+from parser_extractor import AzureDocumentIntelligenceAdapter, LegacyPyMuPDFTextAdapter
 
 
 def test_legacy_adapter_descriptor_is_explicitly_baseline_only() -> None:
@@ -38,3 +38,18 @@ def test_parse_job_accepts_backbone_metadata() -> None:
 
     assert job.status == "queued"
     assert job.artifacts[0].kind == "canonical_document"
+
+
+def test_azure_adapter_descriptor_declares_remote_layout_capability() -> None:
+    descriptor = AzureDocumentIntelligenceAdapter.descriptor
+
+    assert descriptor == ExtractorDescriptor(
+        name="azure_document_intelligence",
+        version="0.1.0",
+        capabilities={
+            "supports_ocr": False,
+            "supports_layout": True,
+            "supports_native_text": True,
+            "supports_remote_processing": True,
+        },
+    )

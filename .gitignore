@@ -9,6 +9,8 @@ pnpm-lock.yaml
 *.log
 var/uploads/*
 !var/uploads/.gitkeep
+var/parser/*
+!var/parser/.gitkeep
 var/db/
 prisma/var/
 parser/.venv/

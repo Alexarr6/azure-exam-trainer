@@ -1,0 +1,67 @@
+{
+  "status": "succeeded",
+  "createdDateTime": "2026-04-24T12:30:00Z",
+  "lastUpdatedDateTime": "2026-04-24T12:30:02Z",
+  "analyzeResult": {
+    "apiVersion": "2024-11-30",
+    "modelId": "prebuilt-layout",
+    "content": "Question 1\nYou need to choose the right Azure service.\nA. Azure Blob Storage\nB. Azure Virtual Machines",
+    "pages": [
+      {
+        "pageNumber": 1,
+        "width": 8.5,
+        "height": 11.0,
+        "unit": "inch"
+      }
+    ],
+    "paragraphs": [
+      {
+        "role": "sectionHeading",
+        "content": "Question 1",
+        "spans": [{ "offset": 0, "length": 10 }],
+        "boundingRegions": [
+          {
+            "pageNumber": 1,
+            "polygon": [0.5, 0.5, 2.0, 0.5, 2.0, 0.8, 0.5, 0.8]
+          }
+        ]
+      },
+      {
+        "content": "You need to choose the right Azure service.",
+        "spans": [{ "offset": 11, "length": 43 }],
+        "boundingRegions": [
+          {
+            "pageNumber": 1,
+            "polygon": [0.5, 1.0, 6.5, 1.0, 6.5, 1.5, 0.5, 1.5]
+          }
+        ]
+      },
+      {
+        "content": "A. Azure Blob Storage",
+        "spans": [{ "offset": 55, "length": 22 }],
+        "boundingRegions": [
+          {
+            "pageNumber": 1,
+            "polygon": [0.75, 2.0, 4.0, 2.0, 4.0, 2.3, 0.75, 2.3]
+          }
+        ]
+      },
+      {
+        "content": "B. Azure Virtual Machines",
+        "spans": [{ "offset": 78, "length": 27 }],
+        "boundingRegions": [
+          {
+            "pageNumber": 1,
+            "polygon": [0.75, 2.4, 4.5, 2.4, 4.5, 2.7, 0.75, 2.7]
+          }
+        ]
+      }
+    ]
+  },
+  "warnings": [
+    {
+      "message": "Sample provider warning for test coverage",
+      "pageNumber": 1
+    }
+  ]
+}
