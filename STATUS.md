@@ -1,25 +1,23 @@
 - State: DONE
-- Current phase: Fase 5 iniciada y cerrada en esta pasada — scoring explícito de confidence, reasons trazables en normalized output y decisión formal de estado final en `ParseJob`
-- Last update: 2026-04-24 16:10 UTC
+- Current phase: Planning addendum for Fase 6 — bounded `llm_normalization` inserted after candidate assembly and before final normalization/persistence
+- Last update: 2026-04-24 17:25 UTC
 
 ## Progress log
-- [x] Releído el contexto aprobado (`AGENTS.md`, `PLAN.md`, `docs/PARSER_REBOOT_PROPOSAL.md`) antes de tocar código
-- [x] Añadida una capa separada de scoring (`parser_normalizer.scoring`) para evaluar stems, opciones, final answer, referencias y evidencia multi-block sin acoplarla al extractor
-- [x] Extendidos los contratos Python/TS con `confidence_reasons`, `decision` y `ParseJob.confidence` manteniendo compatibilidad con el payload downstream actual
-- [x] Formalizada la decisión final `completed|needs_review|failed` a partir de señales explícitas del documento normalizado
-- [x] Persistidas razones/señales tanto en `parse_job.json` como en `normalized_questions.json`, y expuestas además en el payload CLI bajo campos adicionales no disruptivos
-- [x] Añadidos tests razonables para scoring/reasons/estado final en pipeline canónico, persistencia de `ParseJob`, CLI y contratos TS
-- [x] Ejecutadas verificaciones relevantes en TS y Python
+- [x] Revisado el reboot plan vigente y la documentación de contratos antes de proponer la integración LLM
+- [x] Definido el punto exacto de integración: `candidate assembly -> deterministic pre-clean -> llm_normalization (gated) -> validation -> confidence/review`
+- [x] Documentado un schema JSON estricto y contenido para la fase: `question_text`, `options`, `correct_answers`, `explanation`, `references`, `review_flags`
+- [x] Redactado prompt en inglés con reglas anti-invención, JSON-only y ejemplos representativos de ruido, answer contamination y bloques mezclados
+- [x] Registrada la recomendación de **no** soportar `multiple_questions` como output principal en v1; tratarlo como `review_flag` para no complicar persistencia/scoring/provenance
+- [x] Actualizados `PLAN.md` y `docs/LLM_NORMALIZATION_PLAN.md` con gating, riesgos, mitigaciones y primer paso exacto para implementer
 
 ## Blockers
-- No hay bloqueo funcional para cerrar esta pasada
-- La llamada real a Azure DI sigue sin verificarse extremo a extremo por falta de credenciales/recurso en este entorno; la integración quedó validada por fixtures/tests y seam de configuración
-- Existe un directorio `var/test-pdfs` con ownership `root` ya presente en el repo de trabajo; no afectó a la implementación, pero impide limpiarlo localmente sin permisos elevados
+- No hay bloqueo de planning
+- Sigue pendiente validación posterior con muestras reales para comprobar si el schema mínimo aguanta casos frecuentes de mezcla severa
 
 ## Pending approvals
-- Ninguna adicional para cerrar esta pasada
+- Decidir si el implementer debe limitar el primer paso a contratos/fixtures/prompt versionado o si también puede dejar preparado el seam runtime sin proveedor activo
 
 ## Next steps
-- Enriquecer las señales de scoring con heurísticas más finas de consistencia de opciones/explanations y continuidad multi-page compleja
-- Hacer smoke e2e real con Azure DI cuando haya credenciales/recurso disponibles para contrastar scoring/warnings contra payloads remotos reales
-- Preparar la siguiente fase lógica: endurecer segmentación/assembly para fragmentación severa y chrome menos repetitivo
+- Implementer: añadir el stage contractual `llm_normalization` sin llamadas reales al modelo, versionar schema/prompt y fijar reglas de gating/failure en el `ParseJob`
+- Preparar fixtures de bloques ensamblados con ruido realista: single question noisy, answer contamination y mixed-question candidate
+- Después de eso, evaluar con muestras reales si hace falta una v2 con rescue multi-question separado del contrato principal

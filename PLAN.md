@@ -144,21 +144,29 @@ El éxito de esta iteración consiste en dejar una ruta de implementación clara
 - **Tareas:**
   - [ ] Definir la política para activar OCR solo cuando los diagnostics indiquen texto insuficiente o mala calidad del text layer.
   - [ ] Diseñar e implementar un seam `ocr_adapter` condicional, intercambiable y con límites operativos claros.
-  - [ ] Definir el fallback LLM solo para candidatos ambiguos o rotos tras la vía determinista.
-  - [ ] Exigir schema estricto, validación y trazabilidad del chunk enviado al LLM.
+  - [ ] Insertar la etapa opcional `llm_normalization` **después de candidate assembly y antes de final normalization/persistence** para limpiar/estructurar bloques ya segmentados, nunca el documento completo.
+  - [ ] Mantener el LLM apagado por defecto salvo candidatos rescatables con señales claras de contaminación/ambigüedad (`answer/reference noise`, chrome residual, confidence baja pero recuperable).
+  - [ ] Adoptar un schema JSON estricto y pequeño para la fase (`question_text`, `options`, `correct_answers`, `explanation`, `references`, `review_flags`) y rechazar campos desconocidos.
+  - [ ] Versionar prompt + schema + flags cerrados y conservar trazabilidad del bloque de entrada y del artefacto generado.
+  - [ ] Tratar `multiple questions suspected` como flag de revisión en v1, no como salida multi-record automática salvo futura evidencia fuerte en muestras reales.
   - [ ] Prohibir explícitamente parseo ciego de documento completo con LLM.
+  - [ ] Documentar esta integración acotada en `docs/LLM_NORMALIZATION_PLAN.md` y mantenerla como contrato previo a cualquier implementación.
 - **Dependencies:** Fase 5.
 - **Riesgos:**
   - Coste/latencia se disparan por uso indiscriminado.
   - Hallucination o contaminación del output normalizado.
+  - Que el LLM oculte defectos reales de segmentación si se le permite reparar demasiado.
 - **Mitigación:**
   - Gating estricto por confidence y diagnostics.
   - Retry acotado, validación y derivación a review en caso de duda.
+  - Mantener 1 candidato ensamblado -> 1 objeto JSON en v1 para no tapar bugs upstream.
 - **Verification/tests:**
   - [ ] Casos de activación/no activación de OCR según diagnostics.
   - [ ] Casos de fallback LLM validados contra schema y con rechazo de output inválido.
-- **Done criteria:** OCR y LLM quedan integrados como extensiones controladas, no como núcleo indiscriminado del sistema.
-- **Commit when done:** `feat: add conditional ocr path and bounded llm fallback`
+  - [ ] Fixtures para bloques con question merge, answer contamination, references/noise y cleanup exitoso sin invención.
+  - [ ] Validar que un output JSON válido pero sospechoso todavía pueda caer en `needs_review` por flags/confidence.
+- **Done criteria:** OCR y LLM quedan integrados como extensiones controladas, con prompt/schema versionados, validación estricta y rol limitado a limpieza estructurada de candidatos ya segmentados.
+- **Commit when done:** `feat: add conditional ocr path and bounded llm normalization fallback`
 
 ### Fase 7. Integración final, verificaciones y UX de revisión mínima posterior
 - **Objetivo:** cerrar el reboot del parser con verificaciones reproducibles y una base suficiente para la review UX posterior.
@@ -207,8 +215,8 @@ El éxito de esta iteración consiste en dejar una ruta de implementación clara
   - **Recomendación:** dejar OCR como fase posterior y condicional, no como requisito para el primer corte del reboot.
   - **Trade-offs:** reduce complejidad y tiempo-to-value, pero algunos PDFs escaneados seguirán yendo a `needs_review` o a backlog temprano.
 - **Decisión pendiente:** habilitar fallback LLM en esta misma iteración o diferirlo tras estabilizar segmentación determinista.
-  - **Recomendación:** diseñar el seam desde ahora, pero activar implementación solo después de medir el baseline de Azure + segmentación/assembly canónicos.
-  - **Trade-offs:** adelantarlo puede acelerar casos ambiguos, pero también puede ocultar defectos estructurales si entra demasiado pronto.
+  - **Recomendación:** sí al seam y al contrato ahora; no a la invocación real hasta fijar prompt/schema/gating y medir samples reales. Integrarlo como `llm_normalization` acotado sobre bloques ya segmentados, no como parser general.
+  - **Trade-offs:** adelantar la llamada real puede acelerar rescate de casos ambiguos, pero también puede ocultar defectos estructurales si entra demasiado pronto o si se le permite reparar bloques mezclados en exceso.
 - **Decisión pendiente:** alcance de la review UX dentro del reboot.
   - **Recomendación:** limitarse a soporte de datos/estados/artefactos para review y dejar la UI más rica para un siguiente paso controlado.
   - **Trade-offs:** reduce valor visible inmediato, pero evita quemar tiempo de frontend sobre datos todavía inestables.
@@ -222,5 +230,5 @@ El éxito de esta iteración consiste en dejar una ruta de implementación clara
 3. Implementar `ExtractorAdapter` y aterrizar Azure DI al modelo canónico.
 4. Construir segmentación y assembly exclusivamente sobre el modelo canónico.
 5. Añadir normalización final, confidence reasons y review queue.
-6. Incorporar OCR condicional y fallback LLM acotado solo detrás de signals claros.
+6. Incorporar OCR condicional y `llm_normalization` acotado solo detrás de signals claros, con schema/prompt versionados y salida JSON estricta.
 7. Ejecutar verificaciones reproducibles, documentar runbook y preparar el human gate antes de cualquier expansión fuerte de UI.
