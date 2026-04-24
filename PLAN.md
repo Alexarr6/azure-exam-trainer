@@ -231,4 +231,5 @@ El éxito de esta iteración consiste en dejar una ruta de implementación clara
 4. Construir segmentación y assembly exclusivamente sobre el modelo canónico.
 5. Añadir normalización final, confidence reasons y review queue.
 6. Incorporar OCR condicional y `llm_normalization` acotado solo detrás de signals claros, con schema/prompt versionados y salida JSON estricta.
+   - Siguiente slice planificado: conectar proveedor real OpenRouter detrás del seam existente, mover carga de configuración a **Pydantic Settings** desde `.env` / `.env.example`, validar el JSON estrictamente contra el schema versionado y persistir artifacts request/response redactados según `docs/OPENROUTER_PROVIDER_PLAN.md`.
 7. Ejecutar verificaciones reproducibles, documentar runbook y preparar el human gate antes de cualquier expansión fuerte de UI.

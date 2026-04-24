@@ -49,9 +49,14 @@ Se completó la siguiente fase acordada de Fase 6: el pipeline ahora materializa
 - La detección de mixed questions sigue siendo de v1: marca review con `multiple_questions_suspected`, pero no rescata múltiples registros automáticamente.
 
 ## Siguiente paso exacto
-1. Añadir el adapter real de proveedor para `llm_normalization` (probable OpenRouter) detrás del seam existente.
-2. Validar estrictamente el JSON devuelto contra el schema `2026-04-24.v1` y persistir artifacts request/response redactados.
-3. Ejecutar muestras reales para calibrar mejor el gating (`disabled` vs `pending` vs `needs_review`) antes de habilitar el provider por defecto.
+1. Crear `parser/components/config/src/parser_config/settings.py` con **Pydantic Settings** y migrar la carga de `.env` / `.env.example` a un `ParserSettings` tipado compartido por `llm_normalization` y Azure DI.
+2. Añadir el adapter real de proveedor para `llm_normalization` (OpenRouter) detrás del seam existente.
+3. Validar estrictamente el JSON devuelto contra el schema `2026-04-24.v1` y persistir artifacts request/response redactados.
+4. Ejecutar muestras reales para calibrar mejor el gating (`disabled` vs `pending` vs `needs_review`) antes de habilitar el provider por defecto.
+
+## Addendum de planificación
+- Se añadió `docs/OPENROUTER_PROVIDER_PLAN.md` como handoff exacto para el siguiente implementer pass.
+- El addendum fija **Pydantic Settings** como requisito explícito, enumera archivos/contratos/config a tocar, define defaults razonables para OpenRouter, especifica validación estricta contra el schema versionado y documenta persistencia redactada de request/response artifacts.
 
 ## Resumen git
 - Branch: `iter/003`
