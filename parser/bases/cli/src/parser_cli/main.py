@@ -1,15 +1,32 @@
 import json
 import sys
 
-from parser_extractor import extract_pages
-from parser_normalizer import normalize_document
+from parser_extractor import (
+    ExtractorConfigurationError,
+    UnsupportedExtractorError,
+    build_extractor,
+)
+from parser_normalizer import normalize_canonical_document
+
+USAGE = (
+    "Usage: python -m parser_cli.main <pdf-path> [--extractor=<name>]\n"
+    "Supported extractors: legacy_pymupdf_text, azure_document_intelligence"
+)
 
 
 def main() -> int:
     if len(sys.argv) < 2:
-        raise SystemExit("Usage: python -m parser_cli.main <pdf-path>")
+        raise SystemExit(USAGE)
 
-    parsed = normalize_document(extract_pages(sys.argv[1]))
+    file_path = sys.argv[1]
+    requested_extractor = _parse_extractor_arg(sys.argv[2:])
+
+    try:
+        extractor = build_extractor(requested_name=requested_extractor)
+    except (UnsupportedExtractorError, ExtractorConfigurationError) as exc:
+        raise SystemExit(str(exc)) from exc
+
+    parsed = normalize_canonical_document(extractor.extract(file_path).canonical_document)
     sys.stdout.write(
         json.dumps(
             {
@@ -48,6 +65,13 @@ def main() -> int:
         )
     )
     return 0
+
+
+def _parse_extractor_arg(args: list[str]) -> str | None:
+    for arg in args:
+        if arg.startswith("--extractor="):
+            return arg.split("=", 1)[1]
+    return None
 
 
 if __name__ == "__main__":
