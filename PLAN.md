@@ -1,196 +1,226 @@
-# PLAN.md
-
 ## 1. Resumen ejecutivo
-Construir un MVP local-first para ingerir PDFs de estudio de certificaciones Azure, extraer preguntas a una estructura normalizada, revisarlas manualmente y usarlas en sesiones de práctica por topic.
+Este proyecto ya no debe evolucionar el parser textual MVP como camino principal. El siguiente paso correcto es reconstruir el pipeline de parsing alrededor de contratos explícitos: `extractor adapter -> canonical intermediate model -> segmentation/assembly -> normalization -> confidence/review -> persistence/export`.
 
-La recomendación concreta para acelerar el MVP es usar Next.js 15 + React + TypeScript como app única, SQLite con Prisma para persistencia local, y un parser en Python 3.12 organizado con arquitectura Polylith y gestionado con `uv`, porque el ecosistema Python reduce riesgo en extracción de PDF y OCR opcional.
+La primera implementación seria debe usar Azure Document Intelligence como adapter inicial de extracción por su mejor sustrato de layout/OCR, pero la arquitectura debe mantenerlo intercambiable desde el día 1. El dominio, la segmentación y la normalización no pueden depender del JSON crudo de Azure.
 
-El alcance se divide en fases pequeñas y verificables: bootstrap reproducible, contrato de datos y persistencia, ingestión + parser MVP, revisión manual, práctica por topic y preparación para enriquecimiento posterior con LLM/fuentes oficiales.
+El éxito de esta iteración consiste en dejar una ruta de implementación clara, por fases y con commits atómicos, para reemplazar el parser plano actual por un pipeline modular que produzca preguntas estructuradas con trazabilidad, confianza y cola de revisión.
 
-Se considera éxito cuando un usuario puede subir un PDF propio, obtener registros estructurados verificables, corregirlos en una UI mínima, lanzar una sesión básica de práctica y ejecutar lint/typecheck/tests/smoke test con comandos reproducibles.
+## Definición de éxito
+- Existe una interfaz de extractor swappable y documentada.
+- Existe un canonical intermediate model como centro del pipeline.
+- Azure DI está planificado como primer adapter serio, no como acoplamiento arquitectónico.
+- Segmentación, ensamblado y normalización trabajan sobre el modelo canónico.
+- Confidence, review y artefactos de auditoría son parte nativa del flujo.
+- OCR queda como capacidad condicional y el LLM como fallback acotado, nunca como parser ciego de documento completo.
+- La UI temprana de práctica/review no bloquea el reboot del parser; primero se estabiliza el backend del pipeline.
 
 ## 2. Supuestos explícitos
-- El MVP puede combinar dos runtimes locales, Node para la webapp y Python para el parser, siempre que el arranque quede automatizado y documentado.
-- No existe código productivo relevante aún, así que el implementer puede elegir la estructura inicial del repo mientras mantenga commits atómicos y reversibles.
-- Los PDFs usados para validación no se versionarán en el repo salvo fixtures propios/controlados sin contenido de terceros.
-- El fallback OCR puede quedar preparado detrás de una interfaz y activarse solo si las dependencias locales están presentes; no se exige cobertura universal en el primer corte.
-- La primera iteración puede priorizar una revisión manual eficaz sobre precisión perfecta del parser.
-- La sesión de práctica del MVP puede ser single-user, local, sin auth ni sincronización.
+- El repo existente y la branch `iter/003` son la base de trabajo; no se crea proyecto nuevo.
+- La base webapp + parser Python sigue siendo válida, pero el parser textual actual pasa a considerarse baseline/legacy.
+- Azure Document Intelligence está permitido para el adapter inicial mientras haya crédito disponible, pero no se deben introducir dependencias del dominio a su formato crudo.
+- El repositorio ya debe converger a un baseline Python con `uv`, `pyproject.toml`, `ruff` y `pre-commit`; cualquier hueco detectado por el implementer se aborda como preflight explícito.
+- PDFs reales y artefactos sensibles del usuario deben mantenerse fuera de git; solo se versionan contratos, fixtures propios y resultados sintéticos/controlados.
+- La review UX final es importante, pero en esta iteración queda detrás de la estabilidad del pipeline y no debe empujar frontend prematuro.
 
 ## 3. Fases numeradas
 
-### Fase 1. Bootstrap reproducible y guardrails del proyecto
-- **Objetivo:** dejar una base arrancable, verificable y segura para implementar primero la extracción de texto y el esquema de datos sin improvisación posterior.
+### Fase 1. Freeze del baseline y contratos del reboot
+- **Objetivo:** congelar el parser actual como referencia y fijar los contratos que gobernarán la reconstrucción.
 - **Tareas:**
-  - [ ] Verificar preflight del entorno: `node`, gestor JS elegido, `python3`, `uv`, y utilidades mínimas disponibles.
-  - [ ] Elegir y fijar oficialmente el stack del MVP: `pnpm` como gestor JS, Next.js 15 + TypeScript + App Router, Prisma + SQLite, Python 3.12 con `uv` para parser.
-  - [ ] Inicializar estructura de app con separación clara entre `web` y workspace Python Polylith (`bases/`, `components/`, `development/`, `projects/`), manteniendo un solo repo y comandos de arranque previsibles.
-  - [ ] Crear configuración base de calidad: lint, format, typecheck, test runner JS y `pyproject.toml` + `ruff` + `pre-commit` en la parte Python.
-  - [ ] Documentar restricciones legales y de datos en `README.md` o `docs/` antes de añadir ingestión real.
-  - [ ] Definir `.env.example` sin secretos y política de logs sin volcado de contenido sensible.
+  - [ ] Catalogar el parser textual actual como `legacy baseline` y documentar claramente qué partes quedan congeladas vs reemplazadas.
+  - [ ] Confirmar o completar los contratos base en `docs/contracts` / `docs/DATA_CONTRACT.md` para:
+    - extractor adapter
+    - canonical intermediate document model
+    - normalized question model
+    - parse job / artifact metadata
+  - [ ] Definir estados del pipeline y nomenclatura de artefactos para debug/auditoría.
+  - [ ] Acordar ubicación de artefactos locales ignorados por git (`var/` o equivalente) y política de redacción de logs.
+  - [ ] Dejar explícito que review/practice UI quedan downstream y no condicionan esta reconstrucción.
 - **Dependencies:** ninguna.
 - **Riesgos:**
-  - Multiplicar complejidad con dos runtimes.
-  - Elegir librerías demasiado pesadas para el MVP.
+  - Contratos demasiado vagos, generando improvisación en implementación.
+  - Mezclar responsabilidades del adapter con lógica de segmentación.
 - **Mitigación:**
-  - Mantener la interfaz entre web y parser mínima, por ejemplo comando/worker local o endpoint interno simple.
-  - Evitar dependencias de infraestructura externa y Docker en esta fase.
+  - Tratar contratos como fronteras obligatorias y verificables.
+  - Mantener el adapter limitado a extracción + mapping inicial al modelo canónico.
 - **Verification/tests:**
-  - [ ] `pnpm install`
-  - [ ] `pnpm lint`
-  - [ ] `pnpm typecheck`
-  - [ ] `pnpm test` con al menos un test placeholder útil o contrato básico
-  - [ ] `uv sync`
-  - [ ] `uv run ruff check`
-  - [ ] `uv run ruff format --check`
-  - [ ] `uv run pre-commit run --all-files`
-- **Done criteria:** repositorio arrancable con stack fijado, comandos base definidos, guardrails de calidad creados y documentación de límites legales presente.
-- **Commit when done:** `chore: bootstrap web and parser workspaces with quality gates`
+  - [ ] Revisión documental de contratos completos y consistentes con `PROJECT_BRIEF.md`, `TASK_CONTRACT.md` y `docs/PARSER_REBOOT_PROPOSAL.md`.
+  - [ ] Confirmar que el flujo puede describirse de extremo a extremo sin depender de `PyMuPDF + regex` como núcleo.
+- **Done criteria:** contratos y límites del reboot quedan explícitos; el parser legacy queda relegado a baseline/diagnóstico.
+- **Commit when done:** `docs: freeze legacy parser baseline and define reboot contracts`
 
-### Fase 2. Contrato de datos y persistencia local
-- **Objetivo:** definir la estructura normalizada de preguntas y persistirla de forma local y re-ejecutable.
+### Fase 2. Canonical intermediate model y parser job envelope
+- **Objetivo:** establecer la representación intermedia estable sobre la que vivirán todos los extractores y etapas posteriores.
 - **Tareas:**
-  - [ ] Diseñar esquema de datos para `documents`, `questions`, `options`, `topics`, `review_status`, `practice_sessions` y metadatos de origen.
-  - [ ] Documentar el contrato canónico de una pregunta normalizada: `question_text`, `options`, `correct_answers`, `explanation`, `references`, `source_page`, `parse_confidence`, `needs_review`.
-  - [ ] Implementar persistencia local con Prisma + SQLite y migración inicial.
-  - [ ] Definir estados explícitos del pipeline: `uploaded`, `parsed`, `needs_review`, `approved`, `practice_ready`, `parse_failed`.
-  - [ ] Diseñar estrategia de idempotencia para reingesta del mismo PDF y versionado simple de correcciones manuales.
-  - [ ] Añadir fixtures controlados en JSON/texto para tests del parser sin depender de PDFs de terceros.
+  - [ ] Diseñar/ajustar el canonical intermediate model para documento/layout con páginas, líneas/bloques, geometría, roles, evidencias y origen del extractor.
+  - [ ] Definir el `parse job envelope` con `document diagnostics`, métricas, warnings, confidence inputs y referencias a artefactos crudos.
+  - [ ] Separar claramente en contrato qué pertenece a:
+    - raw extractor artifact
+    - canonical document model
+    - normalized questions
+  - [ ] Especificar cómo representar continuidad multi-page y page chrome/noise recurrente.
+  - [ ] Definir campos mínimos para trazabilidad (`sourcePage`, spans, evidence fragments, extractor name/version).
 - **Dependencies:** Fase 1.
 - **Riesgos:**
-  - Modelo de datos insuficiente para revisión manual o enriquecimiento futuro.
-  - Persistencia acoplada al parser de forma difícil de evolucionar.
+  - Modelo canónico insuficiente para futuros extractores.
+  - Modelo demasiado complejo para implementar y testear pronto.
 - **Mitigación:**
-  - Separar entidades de origen, datos normalizados y enriquecimiento futuro.
-  - Añadir campos extensibles pero no obligatorios para LLM y referencias oficiales.
+  - Diseñar un modelo mínimo pero extensible; priorizar geometría, texto, orden y provenance.
+  - Evitar reflejar 1:1 el JSON del proveedor.
 - **Verification/tests:**
-  - [ ] Ejecutar migraciones localmente y recrear DB desde cero.
-  - [ ] Test de repositorio/DAO para alta y lectura de preguntas.
-  - [ ] Validar que la reingesta no duplica preguntas de un mismo documento sin señalización explícita.
-- **Done criteria:** esquema persistente definido, contrato de datos documentado y base lista para conectar parser y UI.
-- **Commit when done:** `feat: define normalized schema and local persistence`
+  - [ ] Fixtures/control samples que mapeen raw extractor output -> canonical model.
+  - [ ] Validación de que un segundo extractor hipotético podría aterrizar en el mismo modelo sin cambiar segmentación.
+- **Done criteria:** el modelo canónico cubre layout, provenance y continuidad suficiente para segmentación/assembly desacoplados.
+- **Commit when done:** `docs: define canonical document model and parse job envelope`
 
-### Fase 3. Ingestión de PDF y parser MVP con fallback controlado
-- **Objetivo:** permitir subir un PDF y obtener una primera extracción estructurada trazable.
+### Fase 3. Azure Document Intelligence como adapter inicial swappable
+- **Objetivo:** planificar e implementar primero un adapter serio de extracción con Azure DI sin contaminar el dominio.
 - **Tareas:**
-  - [ ] Implementar UI/API de upload con drag and drop y feedback de estado.
-  - [ ] Guardar el PDF solo en almacenamiento local temporal o carpeta de trabajo ignorada por git.
-  - [ ] Implementar parser primario de texto embebido usando una librería concreta, recomendación: `PyMuPDF` en Python tras una pequeña prueba comparativa acotada a máximo 2 librerías y 90 minutos.
-  - [ ] Implementar normalización heurística de bloques a preguntas, opciones, respuestas, explicación y referencias.
-  - [ ] Exponer métricas mínimas de parsing por documento: páginas procesadas, preguntas detectadas, preguntas dudosas, errores.
-  - [ ] Diseñar interfaz de fallback para OCR/layout, dejando stub o implementación opcional tras feature flag local si la dependencia existe.
-  - [ ] Persistir resultado del parseo con trazabilidad a documento y página.
+  - [ ] Definir la interfaz `ExtractorAdapter` con entrada/salida, errores, timeouts y ubicación de artefactos crudos.
+  - [ ] Implementar el adapter `azure_document_intelligence` detrás de esa interfaz.
+  - [ ] Persistir artefactos crudos y un mapping reproducible hacia el canonical model.
+  - [ ] Incorporar `document diagnostics` básicos: disponibilidad de texto, páginas problemáticas, señales OCR, warnings del proveedor.
+  - [ ] Asegurar configuración por `.env` sin secretos en repo/logs.
+  - [ ] Dejar seam explícito para extractores futuros (`pymupdf`, `ocr_local`, `docling`, etc.).
 - **Dependencies:** Fase 2.
 - **Riesgos:**
-  - Formatos de PDF heterogéneos rompen heurísticas iniciales.
-  - OCR añade mucha complejidad y dependencias nativas.
+  - Acoplar segmentación o scoring al schema de Azure.
+  - Dependencia operativa excesiva del crédito/proveedor.
 - **Mitigación:**
-  - Priorizar texto embebido y marcar como `needs_review` toda extracción dudosa.
-  - Limitar el alcance del fallback a interfaz preparada y una ruta opcional, sin bloquear el MVP.
+  - Forzar que toda etapa posterior reciba solo canonical model.
+  - Mantener el adapter delgado y versionar bien los artefactos/mappers.
 - **Verification/tests:**
-  - [ ] Test unitario del parser sobre fixture textual controlado.
-  - [ ] Test de integración de ingestión que confirme persistencia de registros normalizados.
-  - [ ] Smoke test manual con un PDF local permitido y evidencia de estado final.
-  - [ ] Verificación de que los logs no imprimen texto completo sensible del PDF.
-- **Done criteria:** un PDF puede subirse, procesarse y generar registros persistidos con campos base verificables y estados de revisión.
-- **Commit when done:** `feat: add pdf ingestion and structured parser mvp`
+  - [ ] Test/fixture del adapter con respuesta controlada de Azure DI.
+  - [ ] Test de mapping Azure raw -> canonical model.
+  - [ ] Smoke test con extractor configurable y evidencia de artefactos generados.
+- **Done criteria:** Azure DI funciona como primer extractor serio, pero puede retirarse o sustituirse sin rediseñar el pipeline downstream.
+- **Commit when done:** `feat: add azure document intelligence extractor adapter`
 
-### Fase 4. UI de revisión manual y corrección
-- **Objetivo:** permitir al usuario inspeccionar y corregir errores de parseo antes de estudiar.
+### Fase 4. Segmentación y assembly sobre el modelo canónico
+- **Objetivo:** reconstruir la detección de preguntas como una etapa separada del extractor.
 - **Tareas:**
-  - [ ] Crear lista de documentos y detalle de resultados parseados.
-  - [ ] Implementar editor mínimo por pregunta con campos clave editables y guardado explícito.
-  - [ ] Añadir señalización visual de confianza baja, preguntas incompletas y campos faltantes.
-  - [ ] Permitir cambio de estado de revisión a `approved` o `needs_review`.
-  - [ ] Registrar metadatos básicos de corrección manual, por ejemplo `updated_at` y marca de edición manual.
+  - [ ] Implementar segmentación de candidatos a pregunta usando orden, geometría, gaps, labels y continuidad multi-page.
+  - [ ] Implementar supresión de page chrome/noise recurrente antes o durante segmentación.
+  - [ ] Implementar assembly de stem, opciones, answer, explanation y references a partir de evidencias canónicas.
+  - [ ] Separar explícitamente `candidate segmentation` de `question assembly` para facilitar debugging.
+  - [ ] Registrar warnings cuando un candidato no cierre bien o contenga ruido sospechoso.
 - **Dependencies:** Fase 3.
 - **Riesgos:**
-  - La UI se vuelve demasiado ambiciosa para el MVP.
-  - Correcciones manuales se pisan con reingestas posteriores.
+  - Volver a meter heurísticas del proveedor en esta capa.
+  - No resolver bien preguntas partidas entre páginas.
 - **Mitigación:**
-  - Mantener edición formulario/tabular simple, sin collaboration ni historial complejo.
-  - Definir desde esta fase reglas de reingesta: no sobrescribir cambios aprobados sin confirmación explícita.
+  - Trabajar solo con primitives del canonical model.
+  - Añadir fixtures con continuidad cross-page y ruido recurrente.
 - **Verification/tests:**
-  - [ ] Test UI básico o integration test de edición y guardado.
-  - [ ] Verificación manual de transición de estados de revisión.
-  - [ ] Comprobar persistencia correcta tras refrescar la página.
-- **Done criteria:** el usuario puede revisar preguntas parseadas, corregir campos y dejar registros listos para práctica.
-- **Commit when done:** `feat: add manual review workflow for parsed questions`
+  - [ ] Tests de segmentación sobre fixtures controlados.
+  - [ ] Tests de assembly sobre casos con opciones wrapped, explanation y references.
+  - [ ] Comparativa mínima contra baseline legacy para confirmar mejora material.
+- **Done criteria:** la detección/ensamblado de preguntas se ejecuta independientemente del extractor raw y produce candidatos auditables.
+- **Commit when done:** `feat: add canonical segmentation and question assembly pipeline`
 
-### Fase 5. Sesiones de práctica por topic y subconjunto
-- **Objetivo:** habilitar el flujo mínimo de estudio usando solo preguntas revisadas.
+### Fase 5. Normalización, confidence y review queue nativos
+- **Objetivo:** convertir candidatos ensamblados en preguntas normalizadas con scoring y rutas claras de revisión.
 - **Tareas:**
-  - [ ] Implementar selector de práctica por topic, documento o subconjunto filtrable.
-  - [ ] Crear sesión local con orden básico de preguntas y almacenamiento de respuestas del usuario.
-  - [ ] Mostrar corrección, explicación y referencias disponibles al finalizar cada pregunta o sesión según UX mínima elegida.
-  - [ ] Añadir resumen simple de sesión: total, aciertos, topics cubiertos.
-  - [ ] Limitar selección del banco a preguntas `approved` o permitir override explícito.
+  - [ ] Definir la etapa de normalización final al modelo de pregunta persistible.
+  - [ ] Implementar scoring de confianza basado en evidencia real (completitud, consistencia, contaminación, continuidad), no solo presencia de campos.
+  - [ ] Clasificar salidas en estados como `parsed_high_confidence`, `parsed_needs_review` y `parse_failed`.
+  - [ ] Persistir razones de confianza/warnings para revisión humana posterior.
+  - [ ] Mantener la persistencia preparada para review UI futura, sin forzar aún una experiencia frontend amplia.
 - **Dependencies:** Fase 4.
 - **Riesgos:**
-  - La UX de práctica distrae del objetivo principal de validación del pipeline.
-  - El topic tagging puede ser incompleto al inicio.
+  - Confidence superficial que genere falsos positivos.
+  - Intentar construir review UX antes de estabilizar scoring y datos.
 - **Mitigación:**
-  - Empezar con filtros simples y topic opcional editable.
-  - Priorizar sesión funcional sobre analítica avanzada.
+  - Diseñar confidence como salida explicable por señales concretas.
+  - Postergar UI compleja hasta que el pipeline produzca artefactos fiables.
 - **Verification/tests:**
-  - [ ] Test de creación de sesión con subconjunto filtrado.
-  - [ ] Smoke test UI de responder una sesión completa.
-  - [ ] Verificación de que preguntas no aprobadas no aparecen por defecto.
-- **Done criteria:** existe flujo básico de práctica usando preguntas revisadas con filtros mínimos y resultado observable.
-- **Commit when done:** `feat: add topic-based practice sessions`
+  - [ ] Tests de normalización y scoring con fixtures buenos/ambiguos/rotos.
+  - [ ] Validar que items de baja confianza conservan trazabilidad suficiente para revisión.
+- **Done criteria:** el pipeline produce preguntas normalizadas con confidence reasons y cola de revisión utilizable.
+- **Commit when done:** `feat: add normalized question output with confidence and review states`
 
-### Fase 6. Preparación de enriquecimiento LLM y hardening MVP
-- **Objetivo:** dejar la arquitectura preparada para explicaciones y referencias oficiales sin introducir todavía una dependencia obligatoria de proveedor.
+### Fase 6. OCR condicional y fallback LLM acotado
+- **Objetivo:** cubrir el long tail sin convertir OCR/LLM en dependencia indiscriminada.
 - **Tareas:**
-  - [ ] Definir interfaz de enriquecimiento desacoplada, por ejemplo `enrichment provider`, con entradas/salidas y estados (`pending`, `generated`, `failed`, `approved`).
-  - [ ] Documentar estrategia de grounding en fuentes oficiales y restricciones legales del enriquecimiento.
-  - [ ] Añadir puntos de extensión en modelo de datos para guardar explicación enriquecida, citas y origen de referencia.
-  - [ ] Completar README con arquitectura, comandos, límites del MVP y roadmap inmediato.
-  - [ ] Ejecutar pase final de calidad y smoke tests end-to-end.
-- **Dependencies:** Fases 1 a 5.
+  - [ ] Definir la política para activar OCR solo cuando los diagnostics indiquen texto insuficiente o mala calidad del text layer.
+  - [ ] Diseñar e implementar un seam `ocr_adapter` condicional, intercambiable y con límites operativos claros.
+  - [ ] Definir el fallback LLM solo para candidatos ambiguos o rotos tras la vía determinista.
+  - [ ] Exigir schema estricto, validación y trazabilidad del chunk enviado al LLM.
+  - [ ] Prohibir explícitamente parseo ciego de documento completo con LLM.
+- **Dependencies:** Fase 5.
 - **Riesgos:**
-  - Dejar la abstracción demasiado genérica y costosa de implementar.
-  - Mezclar contenido original del PDF con output futuro de LLM sin trazabilidad.
+  - Coste/latencia se disparan por uso indiscriminado.
+  - Hallucination o contaminación del output normalizado.
 - **Mitigación:**
-  - Diseñar una interfaz mínima y explícita, sin invocar proveedor real en el MVP.
-  - Mantener separación de campos entre parseo fuente, edición humana y enriquecimiento generado.
+  - Gating estricto por confidence y diagnostics.
+  - Retry acotado, validación y derivación a review en caso de duda.
 - **Verification/tests:**
-  - [ ] Validar tipos/contratos de la interfaz de enriquecimiento.
-  - [ ] Reejecutar suite completa: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `uv run ruff check`, `uv run pre-commit run --all-files`.
-  - [ ] Smoke test end-to-end documentado desde upload hasta práctica.
-- **Done criteria:** el MVP queda funcional y con puntos de extensión claros para enriquecer preguntas con LLM y documentación oficial.
-- **Commit when done:** `docs: finalize mvp architecture and enrichment extension points`
+  - [ ] Casos de activación/no activación de OCR según diagnostics.
+  - [ ] Casos de fallback LLM validados contra schema y con rechazo de output inválido.
+- **Done criteria:** OCR y LLM quedan integrados como extensiones controladas, no como núcleo indiscriminado del sistema.
+- **Commit when done:** `feat: add conditional ocr path and bounded llm fallback`
+
+### Fase 7. Integración final, verificaciones y UX de revisión mínima posterior
+- **Objetivo:** cerrar el reboot del parser con verificaciones reproducibles y una base suficiente para la review UX posterior.
+- **Tareas:**
+  - [ ] Conectar pipeline modular con persistencia/artefactos existentes y comandos de ejecución reproducibles.
+  - [ ] Ejecutar lint, typecheck, tests y smoke tests end-to-end con extractor configurable.
+  - [ ] Documentar runbook de ingestión, artefactos, flags de revisión y límites legales.
+  - [ ] Definir el backlog inmediato para review UI mínima sobre resultados ya estabilizados.
+  - [ ] Confirmar explícitamente que práctica/frontend más ambicioso queda fuera de este reboot.
+- **Dependencies:** Fases 1 a 6.
+- **Riesgos:**
+  - Querer cerrar también la UX completa de estudio en la misma iteración.
+  - Falta de evidencia reproducible de mejora frente al baseline.
+- **Mitigación:**
+  - Mantener el objetivo centrado en pipeline y auditoría.
+  - Exigir smoke test y fixtures versionables/controlados.
+- **Verification/tests:**
+  - [ ] `pnpm lint`
+  - [ ] `pnpm typecheck`
+  - [ ] `pnpm test`
+  - [ ] `uv --directory parser run pytest`
+  - [ ] `uv --directory parser run ruff check .`
+  - [ ] `uv --directory parser run ruff format --check .`
+  - [ ] `uv --directory parser run pre-commit run --all-files`
+  - [ ] Smoke test de ingestión con extractor configurable y generación de artefactos.
+- **Done criteria:** el reboot deja un pipeline modular verificable, trazable y listo para human gate antes de expandir review UX.
+- **Commit when done:** `docs: finalize modular parser reboot handoff and verification gates`
 
 ## 4. Riesgos transversales
-- **Técnicos:** parsing de PDFs muy variable, OCR dependiente de binarios nativos, coordinación Node/Python.
-- **Operativos:** falta de fixtures representativos permitidos, deriva de alcance hacia un producto de estudio completo demasiado pronto.
-- **Datos:** duplicación de preguntas, metadatos incompletos, persistencia de contenido sensible en logs o archivos no ignorados.
-- **Seguridad/legal:** inclusión accidental de material de terceros en el repo, referencias oficiales mal atribuidas o sin trazabilidad.
+- **Técnicos:** diseñar un canonical model demasiado pobre o demasiado acoplado al proveedor; dificultad en continuidad multi-page; ruido recurrente de page chrome; scoring de confianza insuficiente.
+- **Operativos:** crédito/disponibilidad de Azure DI; variabilidad de PDFs reales; ausencia de fixtures privados suficientes para validar cobertura.
+- **Datos/legal:** fuga de contenido sensible o de terceros en logs/artefactos; versionado accidental de PDFs reales; uso de cloud sin separación clara de datos.
+- **Arquitectura:** introducir frontend/review/practice antes de estabilizar el backend modular; reabrir el camino legacy de regex sobre texto plano.
 - **Mitigaciones globales:**
-  - Mantener fixtures propios y carpetas de uploads fuera de git.
-  - Marcar incertidumbre del parser con estados de revisión en vez de forzar exactitud falsa.
-  - Usar commits atómicos por fase y validaciones reproducibles antes de avanzar.
-  - Documentar explícitamente la política de datos y límites legales desde la fase 1.
+  - Forzar contratos y boundaries por fases.
+  - Mantener artefactos locales fuera de git y con política de redacción.
+  - Exigir comparativas y smoke tests sobre extractor configurable.
+  - Mantener Azure como adapter, no como dominio.
+  - Tratar OCR y LLM como extensiones activadas por signals, nunca por defecto ciego.
 
 ## 5. Decision log (human gate)
-- **Decisión pendiente:** confirmar stack recomendado de dos runtimes.
-  - **Recomendación:** Next.js 15 + TypeScript + Prisma/SQLite + parser Python con `uv` y arquitectura Polylith.
-  - **Trade-offs:** acelera parsing y modularidad del dominio, pero añade coordinación Node/Python; alternativa full-TS simplifica operaciones pero aumenta riesgo técnico en extracción PDF compleja.
-- **Decisión pendiente:** aceptar OCR como capability opcional y no requisito duro del primer MVP.
-  - **Recomendación:** sí, dejar interfaz preparada y activar OCR solo con dependencia local explícita.
-  - **Trade-offs:** reduce riesgo y tiempo del MVP, pero algunos PDFs escaneados quedarán para una iteración siguiente.
-- **Decisión pendiente:** estrategia de reingesta sobre documentos ya corregidos.
-  - **Recomendación:** no sobrescribir preguntas aprobadas sin una acción explícita de reparse/versionado.
-  - **Trade-offs:** protege edición humana, pero complica ligeramente la lógica de actualización.
-- **Decisión pendiente:** UX de práctica inicial.
-  - **Recomendación:** flujo secuencial simple por topic/documento, sin temporizador ni analítica avanzada.
-  - **Trade-offs:** entrega más rápida y verificable, con menor atractivo visual inicial.
+- **Decisión pendiente:** confirmar Azure Document Intelligence como primer adapter de implementación real.
+  - **Recomendación:** sí.
+  - **Trade-offs:** acelera muchísimo el sustrato de extracción/layout, pero introduce coste y dependencia operativa; la arquitectura propuesta ya mitiga el lock-in al encapsularlo como adapter.
+- **Decisión pendiente:** nivel de inversión inmediata en OCR local dentro de esta iteración.
+  - **Recomendación:** dejar OCR como fase posterior y condicional, no como requisito para el primer corte del reboot.
+  - **Trade-offs:** reduce complejidad y tiempo-to-value, pero algunos PDFs escaneados seguirán yendo a `needs_review` o a backlog temprano.
+- **Decisión pendiente:** habilitar fallback LLM en esta misma iteración o diferirlo tras estabilizar segmentación determinista.
+  - **Recomendación:** diseñar el seam desde ahora, pero activar implementación solo después de medir el baseline de Azure + segmentación/assembly canónicos.
+  - **Trade-offs:** adelantarlo puede acelerar casos ambiguos, pero también puede ocultar defectos estructurales si entra demasiado pronto.
+- **Decisión pendiente:** alcance de la review UX dentro del reboot.
+  - **Recomendación:** limitarse a soporte de datos/estados/artefactos para review y dejar la UI más rica para un siguiente paso controlado.
+  - **Trade-offs:** reduce valor visible inmediato, pero evita quemar tiempo de frontend sobre datos todavía inestables.
+- **Decisión pendiente:** política de benchmark frente al parser legacy.
+  - **Recomendación:** mantener comparativa mínima solo para evidenciar mejora material y luego tratar el parser legacy como baseline congelado, no como rama viva.
+  - **Trade-offs:** añade un poco de trabajo de medición, pero evita discusiones subjetivas sobre si el reboot mejora de verdad.
 
 ## 6. Execution order summary
-1. Ejecutar preflight y fijar stack y herramientas canónicas.
-2. Crear base del repo con calidad, README legal y comandos reproducibles.
-3. Diseñar contrato de datos y persistencia SQLite/Prisma.
-4. Implementar upload + parser MVP + persistencia de resultados.
-5. Construir UI de revisión manual y estados de aprobación.
-6. Añadir sesiones de práctica con filtros por topic/subconjunto.
-7. Cerrar documentación, abstracción de enriquecimiento y smoke tests end-to-end.
+1. Congelar el parser textual actual como baseline y cerrar contratos del reboot.
+2. Definir/ajustar el canonical intermediate model y el parse job envelope.
+3. Implementar `ExtractorAdapter` y aterrizar Azure DI al modelo canónico.
+4. Construir segmentación y assembly exclusivamente sobre el modelo canónico.
+5. Añadir normalización final, confidence reasons y review queue.
+6. Incorporar OCR condicional y fallback LLM acotado solo detrás de signals claros.
+7. Ejecutar verificaciones reproducibles, documentar runbook y preparar el human gate antes de cualquier expansión fuerte de UI.
