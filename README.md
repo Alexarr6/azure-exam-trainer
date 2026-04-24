@@ -26,7 +26,6 @@ Local-first MVP for ingesting user-provided Azure certification PDFs, extracting
 ```bash
 cp .env.example .env
 pnpm install
-export PATH="$HOME/.local/bin:$PATH"
 uv python install 3.12
 make parser-sync
 export DATABASE_URL="file:../var/db/app.db"
@@ -50,6 +49,7 @@ make parser-run-azure PDF=/tmp/sample.pdf
 
 Notes:
 - `make parser-run ...` works even if you launched your shell from another user/session, as long as you `cd` into this repo first.
+- `uv` is resolved from your `PATH` by default; if needed you can still override it explicitly with `make UV=/path/to/uv parser-sync`.
 - The command uses `uv --directory parser run python run_cli.py ...` under the hood, so the parser bootstraps its own workspace import paths instead of requiring manual env setup.
 - If `var/test-pdfs/*` is owned by another user on your machine, prefer passing a readable absolute path outside the repo (for example `/tmp/foo.pdf`).
 

@@ -11,19 +11,23 @@ Se completó el pass de ergonomía operativa del parser: ahora puede ejecutarse 
   - nuevo entrypoint estable para lanzar el parser desde repo root con `uv --directory parser run python run_cli.py ...`
 - `Makefile`
   - nuevos targets: `help`, `parser-preflight`, `parser-sync`, `parser-run`, `parser-run-azure`, `parser-run-legacy`, `parser-test`, `parser-lint`, `app-dev`
+  - `UV` ahora se resuelve por `PATH` (`UV ?= uv`) y sigue siendo overrideable si alguien quiere fijar una ruta explícita
+  - `parser-preflight` / `parser-sync` / `parser-run*` / `parser-test` / `parser-lint` ya no dependen de `pnpm`
+  - `pnpm` queda reservado para targets del frontend (`app-dev`)
   - `parser-run` acepta `PDF=...` y `EXTRACTOR=...`
 - `parser/tests/test_bootstrap.py`
   - cobertura mínima del bootstrap de paths
 - `README.md`
-  - quickstart actualizado para usar `make parser-sync` y `make app-dev`
-  - documentación corta del flujo real de parser desde repo root
+  - quickstart actualizado para usar `make parser-sync` y `make app-dev` sin asumir un home concreto para `uv`
+  - documentación corta del flujo real de parser desde repo root y nota del override `UV=/ruta/a/uv`
 - `STATUS.md`, `RESULTS.md`
   - trazabilidad actualizada para este pass
 
 ## Verificación ejecutada
 - `make parser-preflight` → OK
+- `make parser-sync` → OK
 - `make parser-run-legacy PDF=var/uploads/sample-azure.pdf` → OK; el runner ya encuentra `parser_cli` sin `PYTHONPATH` manual y produce JSON compatible
-- `make parser-test` → OK (`40 passed`)
+- `make parser-test` → OK
 - `make parser-lint` → OK
 
 ## Riesgos / limitaciones abiertas

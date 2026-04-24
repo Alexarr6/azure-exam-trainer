@@ -1,7 +1,7 @@
 SHELL := /bin/sh
 .DEFAULT_GOAL := help
 
-UV ?= /home/node/.local/bin/uv
+UV ?= uv
 PNPM ?= pnpm
 PYTHON ?= python
 PARSER_RUNNER := run_cli.py
@@ -9,12 +9,12 @@ PARSER_EXTRACTOR ?= legacy_pymupdf_text
 EXTRACTOR ?= $(PARSER_EXTRACTOR)
 PDF ?=
 
-.PHONY: help parser-preflight parser-sync parser-run parser-run-azure parser-run-legacy parser-test parser-lint app-dev
+.PHONY: help parser-preflight parser-sync parser-run parser-run-azure parser-run-legacy parser-test parser-lint app-dev app-preflight
 
 help:
 	@printf '%s\n' \
 	  'Available targets:' \
-	  '  make parser-preflight              # verify uv/pnpm and parser workspace basics' \
+	  '  make parser-preflight              # verify uv and parser workspace basics' \
 	  '  make parser-sync                   # sync parser virtualenv with uv' \
 	  '  make parser-run PDF=... [EXTRACTOR=legacy_pymupdf_text|azure_document_intelligence]' \
 	  '  make parser-run-azure PDF=...      # shortcut for Azure DI extractor' \
@@ -24,8 +24,7 @@ help:
 	  '  make app-dev                       # Next.js dev server'
 
 parser-preflight:
-	@test -x "$(UV)" || { echo "uv not found at $(UV)" >&2; exit 1; }
-	@command -v $(PNPM) >/dev/null 2>&1 || { echo "pnpm not found in PATH" >&2; exit 1; }
+	@command -v "$(UV)" >/dev/null 2>&1 || { echo "uv not found in PATH (or set UV=/path/to/uv)" >&2; exit 1; }
 	@test -f parser/pyproject.toml || { echo 'parser/pyproject.toml missing' >&2; exit 1; }
 	@test -f parser/$(PARSER_RUNNER) || { echo 'parser/$(PARSER_RUNNER) missing' >&2; exit 1; }
 
@@ -50,5 +49,8 @@ parser-lint: parser-sync
 	$(UV) --directory parser run ruff check . --config pyproject.toml
 	$(UV) --directory parser run ruff format --check . --config pyproject.toml
 
-app-dev: parser-preflight
+app-preflight:
+	@command -v "$(PNPM)" >/dev/null 2>&1 || { echo "pnpm not found in PATH (or set PNPM=/path/to/pnpm)" >&2; exit 1; }
+
+app-dev: parser-preflight app-preflight
 	$(PNPM) dev

@@ -6,6 +6,7 @@
 - [x] Added `parser/bootstrap.py` to auto-discover Polylith `*/src` directories and inject them into `sys.path` without manual `PYTHONPATH`
 - [x] Added `parser/run_cli.py` as a stable parser entrypoint usable from repo root through `uv --directory parser run python parser/run_cli.py ...`
 - [x] Added root `Makefile` with `help`, `parser-preflight`, `parser-sync`, `parser-run`, `parser-run-azure`, `parser-run-legacy`, `parser-test`, `parser-lint`, and `app-dev`
+- [x] Made `Makefile` portable: `UV` now resolves from `PATH` by default (still overridable), and parser targets no longer require `pnpm`
 - [x] Added bootstrap coverage in `parser/tests/test_bootstrap.py`
 - [x] Updated `README.md` with the short operational flow and repo-root parser commands
 - [x] Re-verified parser/test/lint flow through the new entrypoints and make targets
