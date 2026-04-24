@@ -1,45 +1,48 @@
 # RESULTS.md
 
 ## Resumen de entrega
-Se completó el pass de ergonomía operativa del parser: ahora puede ejecutarse limpiamente desde la raíz del repo sin exportar `PYTHONPATH` a mano ni usar rutas frágiles tipo `parser/parser/...`. Quedó además un `Makefile` corto y usable para sync, run, lint, test y app dev.
+Se corrigió el bug de segmentación canónica que impedía detectar preguntas reales del `canonical_document.json` generado por `azure_document_intelligence`. El problema venía de dos sitios: la regex de inicio de pregunta era demasiado estrecha y el filtro de chrome descartaba labels válidos cuando llegaban con role `header`.
 
 ## Cambios realizados
-- `parser/bootstrap.py`
-  - nuevo bootstrap que descubre automáticamente los `*/src` del workspace Polylith
-  - inyecta esos paths en `sys.path` una sola vez para evitar imports rotos
-- `parser/run_cli.py`
-  - nuevo entrypoint estable para lanzar el parser desde repo root con `uv --directory parser run python run_cli.py ...`
-- `Makefile`
-  - nuevos targets: `help`, `parser-preflight`, `parser-sync`, `parser-run`, `parser-run-azure`, `parser-run-legacy`, `parser-test`, `parser-lint`, `app-dev`
-  - `UV` ahora se resuelve por `PATH` (`UV ?= uv`) y sigue siendo overrideable si alguien quiere fijar una ruta explícita
-  - `parser-preflight` / `parser-sync` / `parser-run*` / `parser-test` / `parser-lint` ya no dependen de `pnpm`
-  - `pnpm` queda reservado para targets del frontend (`app-dev`)
-  - `parser-run` acepta `PDF=...` y `EXTRACTOR=...`
-- `parser/tests/test_bootstrap.py`
-  - cobertura mínima del bootstrap de paths
-- `README.md`
-  - quickstart actualizado para usar `make parser-sync` y `make app-dev` sin asumir un home concreto para `uv`
-  - documentación corta del flujo real de parser desde repo root y nota del override `UV=/ruta/a/uv`
+- `parser/components/normalizer/src/parser_normalizer/canonical_pipeline.py`
+  - amplié `QUESTION_START_RE` para soportar estos formatos reales:
+    - `Question #1`
+    - `Question #1 Topic 1`
+    - `Question 1`
+    - `Q1`
+    - `Topic 1 Question #7`
+  - ajusté `_is_page_chrome()` para no eliminar bloques `header`/`footer` si en realidad son un marcador válido de pregunta
+  - con eso, el bloque válido pasa a abrir candidate y el contenido siguiente deja de caer en `ignored block before first question marker`
+- `parser/tests/test_canonical_pipeline.py`
+  - añadí cobertura para los formatos reales anteriores en un test único con fixture representativo
+  - añadí un test específico para asegurar que el contenido inmediatamente posterior a un label válido en `header` queda dentro de la pregunta y no como bloque ignorado
 - `STATUS.md`, `RESULTS.md`
-  - trazabilidad actualizada para este pass
+  - actualizados para este pass
 
 ## Verificación ejecutada
-- `make parser-preflight` → OK
-- `make parser-sync` → OK
-- `make parser-run-legacy PDF=var/uploads/sample-azure.pdf` → OK; el runner ya encuentra `parser_cli` sin `PYTHONPATH` manual y produce JSON compatible
-- `make parser-test` → OK
-- `make parser-lint` → OK
+### Verificación positiva
+- Inspección del artifact real problemático en `parser/var/parser/.../canonical_document.json` para confirmar formatos observados como `Question #1 Topic 1`, `Question #3`, `Question #8`, `Question #10 Topic 1`
+- Revisión de diff para comprobar que el cambio queda acotado al pipeline canónico y sus tests
+
+### Verificación bloqueada en entorno
+Intenté correr la batería mínima pedida, pero este shell no tiene el runtime utilizable del proyecto:
+- `uv --directory parser run pytest tests/test_canonical_pipeline.py` → bloqueado porque `uv` no está en `PATH`
+- `python3 -m pytest ...` con site-packages del `.venv` → bloqueado porque el entorno del parser fue construido para Python 3.12 y aquí solo hay Python 3.11, por lo que falla `pydantic_core`
+- los entrypoints en `parser/.venv/bin/*` apuntan además a `/home/pi/...`, así que no son ejecutables directamente en esta sesión
 
 ## Riesgos / limitaciones abiertas
-- El smoke real con PDF dentro de `var/test-pdfs/` sigue condicionado por permisos del archivo existente (`var/test-pdfs/az_104.pdf` no es legible desde esta sesión).
-- `parser-run` valida existencia/lectura del PDF, pero los extractores cloud siguen dependiendo de `.env` real del usuario para Azure/OpenRouter.
-- La UX quedó limpia desde la raíz del repo; no intenté hacer “magia” para ejecutar fuera del repo porque sería más frágil y menos segura.
+- Falta verificación runtime final en un entorno con Python 3.12 funcional
+- La regex nueva está intencionalmente acotada a los formatos pedidos; si aparecen variantes todavía más ruidosas (`Question-7`, `Que 7`, OCR muy roto), podría hacer falta otra pasada
+- No hice smoke end-to-end del parse real aquí por la limitación de runtime anterior, así que todavía conviene confirmar que el candidate detector ya alimenta correctamente el gating LLM
 
 ## Siguiente paso exacto
-1. `cd /home/node/.openclaw/workspace/repos/azure-exam-pdf-trainer`
-2. `make parser-sync`
-3. `make parser-run PDF=/ruta/legible/al/pdf.pdf EXTRACTOR=azure_document_intelligence`
-4. Si quieres usar el extractor legacy: `make parser-run-legacy PDF=/ruta/legible/al/pdf.pdf`
+1. Entrar en un entorno del repo con Python 3.12 y `uv` operativos
+2. Ejecutar:
+   - `uv --directory parser run pytest tests/test_canonical_pipeline.py`
+   - `uv --directory parser run pytest`
+   - `uv --directory parser run ruff check .`
+3. Repetir el parse real del PDF/artifact que fallaba para validar que ya no aparece `No question candidates detected from canonical document`
+4. Si el smoke sale bien, seguir con el siguiente pass sobre gating/normalización solo si aparece un nuevo cuello de botella
 
 ## Resumen git
 - Branch: `iter/003`

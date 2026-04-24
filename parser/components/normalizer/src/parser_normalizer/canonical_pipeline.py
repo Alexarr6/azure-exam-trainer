@@ -27,7 +27,9 @@ from parser_normalizer.llm_normalization import (
 )
 from parser_normalizer.scoring import decide_document_status, score_question
 
-QUESTION_START_RE = re.compile(r"(?im)^\s*(?:question\s+)?(?P<number>\d+)[\).:-]?\s*(?P<body>.*)$")
+QUESTION_START_RE = re.compile(
+    r"(?im)^\s*(?:topic\s+\d+\s+)?(?:question\s*#?\s*|q\s*)(?P<number>\d+)(?:\s+topic\s+\d+)?[\).:-]?\s*(?P<body>.*)$"
+)
 OPTION_RE = re.compile(r"(?im)^\s*(?P<label>[A-D])[\).:-]\s*(?P<body>.+)$")
 CHROME_PATTERNS = [
     re.compile(r"(?i)^https?://www\.examtopics\.com/"),
@@ -445,9 +447,9 @@ def _join_text_parts(parts: list[str]) -> str:
 
 
 def _is_page_chrome(block: CanonicalBlock, recurrent_chrome: set[str]) -> bool:
-    if block.role in {"header", "footer"}:
-        return True
     text = _normalize_block_text(block.text)
+    if block.role in {"header", "footer"} and not _is_question_start(block):
+        return True
     return any(pattern.match(text) for pattern in CHROME_PATTERNS) or (
         _normalize_recurrent_chrome_key(text) in recurrent_chrome
     )

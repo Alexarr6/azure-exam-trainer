@@ -108,6 +108,56 @@ def test_normalize_canonical_document_filters_recurrent_chrome_and_handles_multi
     )
 
 
+def test_normalize_canonical_document_accepts_real_world_question_markers() -> None:
+    document = CanonicalDocument(
+        source_name="sample.pdf",
+        extractor=ExtractorDescriptor(name="azure_document_intelligence", version="0.1.0"),
+        pages=[
+            CanonicalPage(
+                page_number=1,
+                blocks=[
+                    _block(1, 0, "Question #1 Topic 1", role="header"),
+                    _block(1, 1, "Your company needs a new landing zone."),
+                    _block(1, 2, "A. Azure Policy"),
+                    _block(1, 3, "B. Management Group"),
+                    _block(1, 4, "Answer: B"),
+                    _block(1, 5, "Question 2"),
+                    _block(1, 6, "Which service should you configure next?"),
+                    _block(1, 7, "A. Key Vault"),
+                    _block(1, 8, "B. Cost Management"),
+                    _block(1, 9, "Answer: A"),
+                    _block(1, 10, "Q3"),
+                    _block(1, 11, "Select the correct identity feature."),
+                    _block(1, 12, "A. Managed identity"),
+                    _block(1, 13, "B. Local admin"),
+                    _block(1, 14, "Answer: A"),
+                    _block(1, 15, "Topic 1 Question #7"),
+                    _block(1, 16, "Choose the best backup option."),
+                    _block(1, 17, "A. Recovery Services vault"),
+                    _block(1, 18, "B. Network watcher"),
+                    _block(1, 19, "Answer: A"),
+                ],
+            )
+        ],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert parsed.metrics.question_count == 4
+    assert [question.question_text for question in parsed.questions] == [
+        "Your company needs a new landing zone.",
+        "Which service should you configure next?",
+        "Select the correct identity feature.",
+        "Choose the best backup option.",
+    ]
+    assert [question.final_answer for question in parsed.questions] == ["B", "A", "A", "A"]
+    assert not any(
+        "ignored block before first question marker: Your company needs a new landing zone."
+        in warning
+        for warning in parsed.metrics.warnings
+    )
+
+
 def test_normalize_canonical_document_warns_for_unmatched_blocks_before_question() -> None:
     document = CanonicalDocument(
         source_name="sample.pdf",
@@ -124,6 +174,34 @@ def test_normalize_canonical_document_warns_for_unmatched_blocks_before_question
 
     assert parsed.metrics.warnings[0].startswith(
         "Page 1: ignored block before first question marker"
+    )
+
+
+def test_normalize_canonical_document_keeps_content_after_header_question_marker() -> None:
+    document = CanonicalDocument(
+        source_name="sample.pdf",
+        extractor=ExtractorDescriptor(name="azure_document_intelligence", version="0.1.0"),
+        pages=[
+            CanonicalPage(
+                page_number=1,
+                blocks=[
+                    _block(1, 0, "Question #1", role="header"),
+                    _block(1, 1, "Content immediately after the label."),
+                    _block(1, 2, "A. First option"),
+                    _block(1, 3, "B. Second option"),
+                ],
+            )
+        ],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert parsed.metrics.question_count == 1
+    assert parsed.questions[0].question_text == "Content immediately after the label."
+    assert not any(
+        "ignored block before first question marker: Content immediately after the label."
+        in warning
+        for warning in parsed.metrics.warnings
     )
 
 
