@@ -216,3 +216,62 @@ def test_persist_parse_job_uses_explicit_decision_for_needs_review_status(tmp_pa
     assert parse_job.confidence.needs_review_questions == 1
     assert parse_job.decision is not None
     assert parse_job.decision.reasons[0].code == "review-required"
+
+
+def test_persist_parse_job_includes_llm_artifacts_in_top_level_artifact_index(
+    tmp_path: Path,
+) -> None:
+    input_pdf = tmp_path / "sample.pdf"
+    input_pdf.write_bytes(b"%PDF-1.4\n%stub\n")
+    llm_request_path = tmp_path / "llm.request.redacted.json"
+    llm_request_path.write_text('{"Authorization":"[REDACTED]"}', encoding="utf-8")
+
+    extract_result = ExtractResult(
+        canonical_document=CanonicalDocument(
+            source_name="sample.pdf",
+            extractor=LegacyPyMuPDFTextAdapter.descriptor,
+            pages=[CanonicalPage(page_number=1, blocks=[])],
+        )
+    )
+    parsed_document = ParsedDocument(
+        metrics=ParseMetrics(
+            page_count=1,
+            question_count=0,
+            low_confidence_count=0,
+            warnings=[],
+            ocr_available=False,
+        ),
+        questions=[],
+        llm_normalization={
+            "stage_name": "llm_normalization",
+            "stage_version": "2026-04-24.v1",
+            "schema_version": "2026-04-24.v1",
+            "prompt_version": "2026-04-24.v1",
+            "provider": "openrouter",
+            "status": "completed",
+            "candidates": [],
+            "artifacts": [
+                {
+                    "kind": "llm_request",
+                    "path": str(llm_request_path),
+                    "mime_type": "application/json",
+                    "redaction": "user_content",
+                    "created_at": "2026-04-24T13:10:03Z",
+                    "description": "Redacted OpenRouter llm_normalization request payload",
+                }
+            ],
+        },
+    )
+
+    parse_job, _ = persist_parse_job(
+        file_path=str(input_pdf),
+        output_root=str(tmp_path / "parser-output"),
+        job_id="job-llm-artifacts",
+        document_sha256="c" * 64,
+        extract_result=extract_result,
+        parsed_document=parsed_document,
+        started_at="2026-04-24T13:10:00Z",
+        completed_at="2026-04-24T13:10:03Z",
+    )
+
+    assert any(artifact.kind == "llm_request" for artifact in parse_job.artifacts)

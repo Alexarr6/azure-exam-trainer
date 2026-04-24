@@ -57,6 +57,7 @@ def persist_parse_job(
         artifact_dir=artifact_dir,
         canonical_document=extract_result.canonical_document,
     )
+    artifacts = _append_llm_artifacts(artifacts=artifacts, parsed_document=parsed_document)
     artifacts, normalized_path = _append_normalized_questions_artifact(
         artifacts=artifacts,
         artifact_dir=artifact_dir,
@@ -185,7 +186,7 @@ def build_cli_payload(parsed_document: ParsedDocument, parse_job: ParseJob) -> d
                 for artifact in parse_job.artifacts
             ],
             **(
-                {"llmNormalization": parse_job.llm_normalization}
+                {"llmNormalization": parse_job.llm_normalization.model_dump(mode="json")}
                 if parse_job.llm_normalization
                 else {}
             ),
@@ -258,6 +259,20 @@ def _ensure_canonical_artifact(
             created_at=utc_now_iso(),
             description="Canonical document persisted from extractor output",
         )
+    ]
+
+
+def _append_llm_artifacts(
+    *,
+    artifacts: list[ParseArtifact],
+    parsed_document: ParsedDocument,
+) -> list[ParseArtifact]:
+    if not parsed_document.llm_normalization:
+        return artifacts
+    stage = LlmNormalizationStage.model_validate(parsed_document.llm_normalization)
+    known_paths = {artifact.path for artifact in artifacts}
+    return artifacts + [
+        artifact for artifact in stage.artifacts if artifact.path not in known_paths
     ]
 
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from parser_contracts import (
     CanonicalBlock,
@@ -54,6 +55,7 @@ def normalize_canonical_document(
     document: CanonicalDocument,
     *,
     llm_runtime_config: LlmNormalizationRuntimeConfig | None = None,
+    llm_artifact_dir: Path | None = None,
 ) -> ParsedDocument:
     candidates, segmentation_warnings = segment_question_candidates(document)
     assembled = [
@@ -65,11 +67,16 @@ def normalize_canonical_document(
     candidate_chunks = [
         "\n".join(block.text for block in candidate.blocks) for candidate in candidates
     ]
-    llm_stage = build_llm_normalization_stage(
+    llm_stage, llm_outputs = build_llm_normalization_stage(
         questions=questions,
         candidate_chunks=candidate_chunks,
         runtime_config=llm_runtime_config,
+        artifact_dir=llm_artifact_dir,
     )
+    questions = [
+        _apply_llm_output(question, llm_outputs.get(question.source_ordinal))
+        for question in questions
+    ]
     llm_reasons_by_ordinal = {
         candidate.source_ordinal: reason_for_candidate_state(candidate)
         for candidate in llm_stage.candidates
@@ -266,6 +273,59 @@ def assemble_question_candidate(candidate: QuestionCandidate, *, ordinal: int) -
             topic=topic_match.group("body").strip() if topic_match else None,
         ),
         warnings=warnings,
+    )
+
+
+def _apply_llm_output(question: ParsedQuestion, normalized_question) -> ParsedQuestion:
+    if normalized_question is None:
+        return question
+
+    correct_answers = {answer.strip().upper() for answer in normalized_question.correct_answers}
+    options = [
+        ParsedOption(
+            label=option.label.strip().upper(),
+            text=option.text.strip(),
+            is_correct=option.label.strip().upper() in correct_answers,
+            display_order=index,
+        )
+        for index, option in enumerate(normalized_question.options, start=1)
+        if option.text.strip()
+    ]
+    final_answer = ",".join(sorted(correct_answers)) or None
+    explanation = normalized_question.explanation.strip() or None
+    references = [
+        reference.strip() for reference in normalized_question.references if reference.strip()
+    ]
+    confidence, confidence_reasons, needs_review = score_question(
+        source_page=question.source_page,
+        question_text=normalized_question.question_text.strip(),
+        options=options,
+        final_answer=final_answer,
+        explanation=explanation,
+        references=references,
+        spans_multiple_blocks=False,
+    )
+    if normalized_question.review_flags:
+        confidence_reasons = confidence_reasons + [
+            {
+                "code": "llm-review-flags-present",
+                "message": f"LLM normalization added review flags: {', '.join(normalized_question.review_flags)}",
+                "severity": "warning",
+                "page_number": question.source_page,
+            }
+        ]
+    return ParsedQuestion(
+        source_page=question.source_page,
+        source_ordinal=question.source_ordinal,
+        question_text=normalized_question.question_text.strip(),
+        options=options,
+        final_answer=final_answer,
+        explanation=explanation,
+        references=references,
+        parse_confidence=confidence,
+        confidence_reasons=confidence_reasons,
+        needs_review=needs_review or ("needs_human_review" in normalized_question.review_flags),
+        topic=question.topic,
     )
 
 

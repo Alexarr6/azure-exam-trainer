@@ -74,6 +74,9 @@ class ParseArtifact(BaseModel):
         "extractor_raw",
         "canonical_document",
         "normalized_questions",
+        "llm_request",
+        "llm_response",
+        "llm_failure",
         "debug_bundle",
     ]
     path: str
@@ -112,6 +115,7 @@ class LlmNormalizationStage(BaseModel):
     provider: str | None = None
     status: Literal["skipped", "pending", "failed", "completed"]
     candidates: list[LlmNormalizationCandidateState] = Field(default_factory=list)
+    artifacts: list[ParseArtifact] = Field(default_factory=list)
 
 
 class ParseJob(BaseModel):

@@ -3,6 +3,9 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
+from parser_config import ParserSettings
 from parser_contracts import CanonicalBlock, CanonicalDocument, CanonicalPage, ExtractResult
 from parser_extractor import LegacyPyMuPDFTextAdapter
 
@@ -102,3 +105,24 @@ def test_cli_pipeline_uses_configured_extractor_emits_compatible_payload_and_per
     )
     parse_job_path = output_root / output["parseJob"]["jobId"] / "parse_job.json"
     assert parse_job_path.exists()
+
+
+def test_cli_pipeline_fails_fast_when_openrouter_enabled_without_api_key(
+    monkeypatch, tmp_path
+) -> None:
+    input_pdf = tmp_path / "sample.pdf"
+    input_pdf.write_bytes(b"%PDF-1.4\n%stub\n")
+
+    monkeypatch.setattr(
+        cli_main,
+        "get_parser_settings",
+        lambda: ParserSettings(
+            PARSER_LLM_NORMALIZATION_ENABLED=True,
+            PARSER_LLM_NORMALIZATION_PROVIDER="openrouter",
+            OPENROUTER_API_KEY=None,
+        ),
+    )
+    monkeypatch.setattr(sys, "argv", ["parser_cli.main", str(input_pdf)])
+
+    with pytest.raises(ValueError):
+        cli_main.main()

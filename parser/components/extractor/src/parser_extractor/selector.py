@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
+from parser_config import ParserSettings, get_parser_settings
 from parser_contracts import ExtractorAdapter
 from parser_extractor.azure_document_intelligence import AzureDocumentIntelligenceAdapter
 from parser_extractor.legacy_adapter import LegacyPyMuPDFTextAdapter
@@ -24,15 +24,19 @@ class ExtractorRuntimeConfig:
     output_root: str = "var/parser"
 
     @classmethod
-    def from_env(cls) -> "ExtractorRuntimeConfig":
+    def from_settings(cls, settings: ParserSettings) -> "ExtractorRuntimeConfig":
         return cls(
-            active_extractor=os.getenv("PARSER_ACTIVE_EXTRACTOR", DEFAULT_EXTRACTOR_NAME),
-            azure_endpoint=os.getenv("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT"),
-            azure_api_key=os.getenv("AZURE_DOCUMENT_INTELLIGENCE_API_KEY"),
-            azure_api_version=os.getenv("AZURE_DOCUMENT_INTELLIGENCE_API_VERSION", "2024-11-30"),
-            azure_model_id=os.getenv("AZURE_DOCUMENT_INTELLIGENCE_MODEL_ID", "prebuilt-layout"),
-            output_root=os.getenv("PARSER_OUTPUT_ROOT", "var/parser"),
+            active_extractor=settings.parser_active_extractor,
+            azure_endpoint=settings.azure_document_intelligence_endpoint,
+            azure_api_key=settings.azure_document_intelligence_api_key_value(),
+            azure_api_version=settings.azure_document_intelligence_api_version,
+            azure_model_id=settings.azure_document_intelligence_model_id,
+            output_root=settings.parser_output_root,
         )
+
+    @classmethod
+    def from_env(cls) -> "ExtractorRuntimeConfig":
+        return cls.from_settings(get_parser_settings())
 
 
 class UnsupportedExtractorError(ValueError):

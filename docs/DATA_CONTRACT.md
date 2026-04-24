@@ -100,7 +100,8 @@ States:
 
 Optional runtime stage between candidate assembly and final normalization:
 - `llm_normalization`
-- current policy: bounded cleaner only, gated per candidate, no provider invocation wired in this pass
+- current policy: bounded cleaner only, gated per candidate, with OpenRouter as the first real provider behind the existing seam
+- runtime config is loaded through a single typed `ParserSettings` layer backed by repo-root `.env`
 - parse jobs may record per-candidate stage states:
   - `skipped`: deterministic path was already clean enough or stage disabled
   - `pending`: candidate looked salvageable but no active provider/implementation was available
@@ -111,12 +112,16 @@ Artifact kinds:
 - `extractor_raw`
 - `canonical_document`
 - `normalized_questions`
+- `llm_request`
+- `llm_response`
+- `llm_failure`
 - `debug_bundle`
 
 Artifact policy:
 - local artifacts live under `var/parser/<job-id>/...`
 - real user PDFs and sensitive content stay out of git
 - artifacts declare a redaction level: `none | sensitive_source | user_content`
+- OpenRouter request/response artifacts must be persisted redacted; headers, API keys, bearer tokens and signed URLs are never stored raw
 - logs/debug should reference artifact paths, not dump whole sensitive payloads inline
 
 Warning shape:
@@ -155,7 +160,8 @@ The reboot adds an upstream backbone before that payload, rather than replacing 
   - `references[]`
   - `review_flags[]`
 - v1 does **not** emit multi-question output; suspected mixed blocks must use `multiple_questions_suspected`
-- if the stage is skipped, pending, or fails, the deterministic candidate continues through the current normalization path without breaking downstream payload compatibility
+- if the stage is skipped or fails, the deterministic candidate continues through the current normalization path without breaking downstream payload compatibility
+- if `PARSER_LLM_NORMALIZATION_ENABLED=true` and provider=`openrouter`, CLI boot must fail fast when `OPENROUTER_API_KEY` is missing
 
 ## Idempotency strategy
 - Documents are keyed by PDF `sha256`.

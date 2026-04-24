@@ -11,6 +11,9 @@ export const artifactKindSchema = z.enum([
   'extractor_raw',
   'canonical_document',
   'normalized_questions',
+  'llm_request',
+  'llm_response',
+  'llm_failure',
   'debug_bundle',
 ]);
 
@@ -41,6 +44,7 @@ export const llmNormalizationStageSchema = z.object({
   provider: z.string().min(1).nullable().optional(),
   status: z.enum(['skipped', 'pending', 'failed', 'completed']),
   candidates: z.array(llmNormalizationCandidateSchema).default([]),
+  artifacts: z.array(artifactMetadataSchema).default([]),
 });
 
 export const extractorDescriptorSchema = z.object({

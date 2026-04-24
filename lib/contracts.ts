@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { llmNormalizationStageSchema } from '@/lib/parser-backbone';
+
 export const normalizedOptionSchema = z.object({
   label: z.string(),
   text: z.string(),
@@ -62,21 +64,7 @@ export const parseDocumentPayloadSchema = z.object({
   parserVersion: z.string(),
   metrics: parseMetricsSchema,
   questions: z.array(normalizedQuestionSchema),
-  llmNormalization: z.object({
-    stage_name: z.literal('llm_normalization').default('llm_normalization'),
-    stage_version: z.string().min(1),
-    schema_version: z.string().min(1),
-    prompt_version: z.string().min(1),
-    provider: z.string().nullable().optional(),
-    status: z.enum(['skipped', 'pending', 'failed', 'completed']),
-    candidates: z.array(z.object({
-      source_ordinal: z.number().int().positive(),
-      source_page: z.number().int().positive().nullable().optional(),
-      status: z.enum(['skipped', 'pending', 'failed', 'completed']),
-      reason_code: z.string().min(1),
-      reason: z.string().min(1),
-    })).default([]),
-  }).optional(),
+  llmNormalization: llmNormalizationStageSchema.optional(),
   decision: z.object({
     status: z.enum(['completed', 'needs_review', 'failed']),
     overallConfidence: z.number().min(0).max(1),
@@ -91,6 +79,7 @@ export type LlmNormalizationOutput = z.infer<typeof llmNormalizationOutputSchema
 export {
   LEGACY_PARSER_BASELINE,
   artifactMetadataSchema,
+  llmNormalizationStageSchema,
   canonicalBlockSchema,
   canonicalDocumentSchema,
   canonicalPageSchema,

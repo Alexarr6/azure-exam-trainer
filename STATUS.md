@@ -1,26 +1,24 @@
 - State: DONE
-- Current phase: Planner handoff for next implementation pass — real OpenRouter provider behind `llm_normalization` via Pydantic Settings
-- Last update: 2026-04-24 17:50 UTC
+- Current phase: Implemented real OpenRouter-backed `llm_normalization` via Pydantic Settings
+- Last update: 2026-04-24 17:59 UTC
 
 ## Progress log
-- [x] Materializado `llm_normalization` como stage opcional y gated en el pipeline canónico, sin invocar aún proveedor real
-- [x] Versionados schema estricto `2026-04-24.v1` y prompt template `2026-04-24.v1` con reglas anti-invención, JSON-only y ejemplos representativos
-- [x] Añadido registro runtime en `ParseJob`/payloads para `skipped | pending | failed | completed` por candidato elegible
-- [x] Añadido handling para no romper el pipeline cuando no hay proveedor activo: se conserva la salida determinista y se deja el stage en `skipped` o `pending`
-- [x] Añadidos fixtures/tests para noisy single-question, answer contamination y mixed-question candidate con `multiple_questions_suspected`
-- [x] Verificados contratos Python/TS, persistence del `ParseJob`, prompt artifact y gating/failure handling localmente
-- [x] Planificado el siguiente pass de implementación real con OpenRouter detrás del seam existente y configuración obligatoria mediante **Pydantic Settings**
-- [x] Documentados archivos a tocar, defaults razonables, estrategia de validación estricta y persistencia redactada de artifacts en `docs/OPENROUTER_PROVIDER_PLAN.md`
+- [x] Added central typed `ParserSettings` with **Pydantic Settings**, repo-root `.env` loading, redacted debug metadata, and shared OpenRouter/Azure DI config
+- [x] Migrated extractor selection and CLI boot to consume settings-derived runtime config instead of ad-hoc env reads
+- [x] Implemented real OpenRouter provider behind the existing `llm_normalization` seam with bounded retries and strict schema validation against `2026-04-24.v1`
+- [x] Kept deterministic fallback intact when provider is disabled or fails validation/transport/runtime checks
+- [x] Persisted redacted OpenRouter request/response/failure artifacts under the parse-job directory and indexed them in `ParseJob`
+- [x] Added/updated tests for settings, fail-fast config validation, provider success/retry/failure paths, redacted artifact persistence, and settings-backed Azure extractor config
+- [x] Updated `.env.example`, data-contract docs, TypeScript contract mirrors, and parser workspace dependency config
 
 ## Blockers
-- No hay bloqueo de diseño para esta pasada
-- La llamada real a proveedor LLM/OpenRouter sigue fuera de alcance hasta que el implementer ejecute el pass ya planificado
+- No code blocker remains for this slice
+- True end-to-end live OpenRouter/Azure DI validation still requires the user’s real `.env` credentials and sample documents outside git
 
 ## Pending approvals
-- Ninguna imprescindible para arrancar el siguiente pass; se asumen defaults razonables para OpenRouter, timeout/retries y layout de settings salvo instrucción contraria
+- Ninguna para este pass; quedó listo para probarse con credenciales reales del usuario
 
 ## Next steps
-- Implementar `ParserSettings` con **Pydantic Settings** y migrar a ese entrypoint tanto `llm_normalization` como Azure Document Intelligence
-- Implementar el adapter/proveedor real de OpenRouter detrás de `llm_normalization` respetando el schema/prompt/gating ya fijados
-- Añadir validación estricta del JSON devuelto por proveedor y persistencia del artifact de request/response redactado
-- Ejecutar los tests/checks mínimos documentados y luego medir con muestras reales si el gating actual necesita endurecerse
+- Probar un parse job real con `.env` poblado (`OPENROUTER_API_KEY` + Azure DI creds) y revisar artifacts/resultados sobre PDFs reales
+- Ajustar gating/conservative review flags con muestras reales si el provider rescata demasiado poco o demasiado
+- Si la calibración sale bien, decidir si conviene habilitar `PARSER_LLM_NORMALIZATION_ENABLED=true` por entorno de staging/demo
