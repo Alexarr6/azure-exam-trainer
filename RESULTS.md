@@ -1,37 +1,57 @@
 # RESULTS.md
 
 ## Resumen de entrega
-Se endureció el MVP de ingestión textual para que un PDF real con preguntas incompletas no rompa el upload. La API ahora tolera `options: []` en preguntas reviewables, mejora algo la detección de opciones inline/flattened, genera dumps JSON de debug y deja registros `parse_failed` con contexto útil cuando el parser o el payload fallan.
+Se completó la Fase 1 del reboot modular del parser con cambios mínimos y seguros: el parser textual actual quedó congelado explícitamente como baseline legacy, se fijaron los contratos base del nuevo pipeline y se dejó una estructura inicial verificable para enchufar en la siguiente pasada un extractor serio como Azure Document Intelligence.
 
 ## Cambios realizados
-- `lib/contracts.ts`: se relajó el contrato TS para aceptar preguntas reviewables sin opciones detectadas.
-- `parser/components/normalizer/src/parser_normalizer/questions.py`: se mejoraron heurísticas para opciones inline/flattened y `Answer:` inline; además se mantiene baja confianza y warning explícito cuando faltan opciones.
-- `lib/parser.ts`: se añadió `ParserExecutionError` con detalles estructurados para errores de ejecución, JSON inválido o payload inválido.
-- `app/api/documents/upload/route.ts`: el upload ahora devuelve errores 422 más útiles, escribe dumps en `var/debug/` tanto en éxito como en fallo y persiste un `Document` en `parse_failed` cuando no se puede completar la parseada.
-- `lib/documents.ts`: nuevo helper para persistir fallos de parseo sin provocar 500 opacos.
-- Tests ajustados en `tests/contracts.test.ts` y `parser/tests/test_normalizer.py`.
+- `docs/DATA_CONTRACT.md`
+  - se documentó el freeze del baseline legacy
+  - se definieron límites de `ExtractorAdapter`
+  - se cerró el canonical intermediate model
+  - se definieron estados de parse job, metadata de artefactos y política para `var/parser/...`
+  - se dejó explícito que la UI de review/practice queda downstream
+- `lib/parser-backbone.ts`
+  - nuevo backbone TS con schemas/contracts para extractor descriptor, canonical document, parse job y artifact metadata
+  - constante `LEGACY_PARSER_BASELINE` para dejar trazabilidad explícita del parser congelado
+- `lib/contracts.ts`
+  - reexporta el backbone nuevo sin romper el payload actual consumido por la app
+- `tests/parser-backbone.test.ts`
+  - tests del backbone nuevo y de la metadata de job/artefactos
+- `parser/components/contracts/src/parser_contracts/reboot.py`
+  - contratos Python equivalentes para extractor descriptor, canonical document, parse job, warnings y artefactos
+- `parser/components/contracts/src/parser_contracts/__init__.py`
+  - exporta los contratos nuevos sin eliminar los legacy vigentes
+- `parser/components/extractor/src/parser_extractor/legacy_adapter.py`
+  - nuevo wrapper `LegacyPyMuPDFTextAdapter` que encapsula el extractor actual como baseline explícito
+- `parser/components/extractor/src/parser_extractor/__init__.py`
+  - exporta el adapter legacy junto al extractor previo
+- `parser/tests/test_reboot_contracts.py`
+  - tests del descriptor legacy y del parse job envelope en Python
 
-## Diagnóstico del fallo
-- El punto frágil del pipeline estaba en Node→Python→Zod: el normalizador Python devolvía muchas preguntas con `options=[]` cuando el PDF aplanaba opciones en la misma línea o las dejaba poco separadas; después el contrato TS temprano rechazaba esas preguntas y el upload terminaba en error.
-- Además, cuando el parser devolvía algo inválido o fallaba, la API no devolvía suficiente diagnóstico operativo.
-
-## Evidencias de verificación
-- `./node_modules/.bin/vitest run` → OK
+## Verificación ejecutada
+- `./node_modules/.bin/vitest run tests/contracts.test.ts tests/parser-backbone.test.ts` → OK
 - `./node_modules/.bin/tsc --noEmit` → OK
-- `./node_modules/.bin/eslint .` → FAIL por entorno: falta `eslint-plugin-react-hooks` en la instalación actual.
-- `pnpm test|typecheck|lint` → no ejecutables aquí por problema de Corepack (`/usr/local/share/corepack/v1` no escribible).
-- Parser-side pytest/ruff no verificables en esta sesión: el `.venv` del parser apunta a un runtime Python 3.12/`uv` ausente (`/home/pi/.local/share/uv/...`).
+- `/home/node/.local/bin/uv --directory parser run pytest tests/test_normalizer.py tests/test_reboot_contracts.py` → OK
 
-## Pendientes / limitaciones
-- La heurística sigue siendo MVP: mejora casos inline razonables, pero no cubre layouts arbitrarios ni OCR.
-- No pude re-ejecutar el smoke test real AZ-104 en este entorno por la rotura local del runtime Python 3.12.
-- La UI sigue sin flujo de edición manual; ahora al menos la ingestión no se cae y el material fallido/reviewable queda visible o diagnosticable.
+## Riesgos / limitaciones abiertas
+- El pipeline modular todavía no está conectado al flujo real de upload; en esta pasada se fijó el backbone, no la sustitución funcional del parser.
+- Azure Document Intelligence aún no está implementado; solo quedó preparado el seam para enchufarlo sin contaminar el dominio.
+- El parser legacy sigue teniendo las limitaciones documentadas; se mantiene solo como baseline de comparación/diagnóstico.
+- No se ejecutó lint en esta pasada porque el gate mínimo útil ya quedó cubierto por tests + typecheck y el repo arrastra ruido de entorno fuera del alcance de Fase 1.
 
-## Recomendaciones siguientes
-- Reparar la instalación local de `uv`/Python 3.12 y rerunear `pytest`, `ruff` y una ingestión real de AZ-104.
-- Añadir fixture controlado que reproduzca más variantes de opciones flattenizadas.
-- Implementar revisión/edición manual para promover preguntas `needs_review` a `approved`.
+## Siguiente paso exacto
+Implementar un adapter `azure_document_intelligence` que:
+1. reciba el PDF,
+2. persista artefacto raw local,
+3. mapee la respuesta al `CanonicalDocument`,
+4. emita `ParseJob`/warnings/artifacts,
+5. deje intacto el contrato downstream de preguntas normalizadas.
 
 ## Resumen git
-- Branch: `iter/001`
-- Rollback/review hint: revisar el commit de hardening parser/upload de esta tarea como unidad atómica.
+- Branch: `iter/003`
+- Commits de esta pasada:
+  - `docs: freeze legacy parser baseline and define reboot contracts`
+  - `feat: add modular parser backbone contracts`
+- Rollback/review hint:
+  - `git log --oneline -n 5`
+  - revisar o revertir desde `feat: add modular parser backbone contracts` si se quiere deshacer solo la columna vertebral nueva
