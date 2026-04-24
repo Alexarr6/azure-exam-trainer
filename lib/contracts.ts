@@ -7,6 +7,13 @@ export const normalizedOptionSchema = z.object({
   displayOrder: z.number().int().nonnegative(),
 });
 
+export const confidenceReasonSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+  severity: z.enum(['info', 'warning', 'error']).default('info'),
+  pageNumber: z.number().int().positive().optional(),
+});
+
 export const normalizedQuestionSchema = z.object({
   sourcePage: z.number().int().positive().nullable().optional(),
   sourceOrdinal: z.number().int().positive(),
@@ -16,6 +23,7 @@ export const normalizedQuestionSchema = z.object({
   explanation: z.string().nullable().optional(),
   references: z.array(z.string()).default([]),
   parseConfidence: z.number().min(0).max(1),
+  confidenceReasons: z.array(confidenceReasonSchema).default([]),
   needsReview: z.boolean().default(true),
   topic: z.string().nullable().optional(),
 });
@@ -32,6 +40,11 @@ export const parseDocumentPayloadSchema = z.object({
   parserVersion: z.string(),
   metrics: parseMetricsSchema,
   questions: z.array(normalizedQuestionSchema),
+  decision: z.object({
+    status: z.enum(['completed', 'needs_review', 'failed']),
+    overallConfidence: z.number().min(0).max(1),
+    reasons: z.array(confidenceReasonSchema).default([]),
+  }).optional(),
 });
 
 export type NormalizedQuestion = z.infer<typeof normalizedQuestionSchema>;

@@ -76,10 +76,26 @@ describe('parser reboot backbone contracts', () => {
           createdAt: '2026-04-24T12:15:00Z',
         },
       ],
+      confidence: {
+        overallConfidence: 0.91,
+        completedQuestions: 12,
+        needsReviewQuestions: 1,
+        reasons: [
+          { code: 'review-required', message: '1 question requires review', severity: 'warning', pageNumber: 2 },
+        ],
+      },
+      decision: {
+        status: 'needs_review',
+        overallConfidence: 0.91,
+        reasons: [
+          { code: 'review-required', message: '1 question requires review', severity: 'warning', pageNumber: 2 },
+        ],
+      },
       startedAt: '2026-04-24T12:14:00Z',
     });
 
     expect(job.status).toBe('canonicalized');
+    expect(job.confidence?.needsReviewQuestions).toBe(1);
     expect(job.artifacts[0].path).toContain('var/parser/job-001');
   });
 });

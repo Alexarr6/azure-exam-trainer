@@ -6,7 +6,14 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 
-from parser_contracts import ExtractResult, ParseArtifact, ParseJob, ParseWarning, ParsedDocument
+from parser_contracts import (
+    ExtractResult,
+    ParseArtifact,
+    ParseJob,
+    ParseJobConfidence,
+    ParseWarning,
+    ParsedDocument,
+)
 from parser_extractor import build_parse_job
 
 
@@ -59,7 +66,12 @@ def persist_parse_job(
     warnings = list(extract_result.warnings) + [
         _normalize_warning(message) for message in parsed_document.metrics.warnings
     ]
-    status = "needs_review" if parsed_document.metrics.low_confidence_count else "completed"
+    decision = parsed_document.decision
+    status = (
+        decision.status
+        if decision
+        else ("needs_review" if parsed_document.metrics.low_confidence_count else "completed")
+    )
     parse_job = build_parse_job(
         job_id=job_id,
         document_sha256=document_sha256,
@@ -69,6 +81,19 @@ def persist_parse_job(
         status=status,
         started_at=started_at,
         completed_at=completed_at,
+    ).model_copy(
+        update={
+            "confidence": ParseJobConfidence(
+                overall_confidence=decision.overall_confidence if decision else 0.0,
+                completed_questions=(
+                    parsed_document.metrics.question_count
+                    - parsed_document.metrics.low_confidence_count
+                ),
+                needs_review_questions=parsed_document.metrics.low_confidence_count,
+                reasons=decision.reasons if decision else [],
+            ),
+            "decision": decision,
+        }
     )
 
     parse_job_path = artifact_dir / "parse_job.json"
@@ -104,6 +129,15 @@ def build_cli_payload(parsed_document: ParsedDocument, parse_job: ParseJob) -> d
                 "explanation": question.explanation,
                 "references": question.references,
                 "parseConfidence": question.parse_confidence,
+                "confidenceReasons": [
+                    {
+                        "code": reason.code,
+                        "message": reason.message,
+                        "severity": reason.severity,
+                        **({"pageNumber": reason.page_number} if reason.page_number else {}),
+                    }
+                    for reason in question.confidence_reasons
+                ],
                 "needsReview": question.needs_review,
                 "topic": question.topic,
             }
@@ -144,6 +178,49 @@ def build_cli_payload(parsed_document: ParsedDocument, parse_job: ParseJob) -> d
                 }
                 for artifact in parse_job.artifacts
             ],
+            **(
+                {
+                    "confidence": {
+                        "overallConfidence": parse_job.confidence.overall_confidence,
+                        "completedQuestions": parse_job.confidence.completed_questions,
+                        "needsReviewQuestions": parse_job.confidence.needs_review_questions,
+                        "reasons": [
+                            {
+                                "code": reason.code,
+                                "message": reason.message,
+                                "severity": reason.severity,
+                                **(
+                                    {"pageNumber": reason.page_number} if reason.page_number else {}
+                                ),
+                            }
+                            for reason in parse_job.confidence.reasons
+                        ],
+                    }
+                }
+                if parse_job.confidence
+                else {}
+            ),
+            **(
+                {
+                    "decision": {
+                        "status": parse_job.decision.status,
+                        "overallConfidence": parse_job.decision.overall_confidence,
+                        "reasons": [
+                            {
+                                "code": reason.code,
+                                "message": reason.message,
+                                "severity": reason.severity,
+                                **(
+                                    {"pageNumber": reason.page_number} if reason.page_number else {}
+                                ),
+                            }
+                            for reason in parse_job.decision.reasons
+                        ],
+                    }
+                }
+                if parse_job.decision
+                else {}
+            ),
             "startedAt": parse_job.started_at,
             **({"completedAt": parse_job.completed_at} if parse_job.completed_at else {}),
         },
@@ -197,11 +274,14 @@ def _append_normalized_questions_artifact(
 
 
 def build_normalized_questions_payload(parsed_document: ParsedDocument) -> dict[str, object]:
-    return {
+    payload = {
         "parserVersion": parsed_document.parser_version,
         "metrics": parsed_document.model_dump(mode="json")["metrics"],
         "questions": parsed_document.model_dump(mode="json")["questions"],
     }
+    if parsed_document.decision:
+        payload["decision"] = parsed_document.decision.model_dump(mode="json")
+    return payload
 
 
 def _normalize_warning(message: str) -> ParseWarning:

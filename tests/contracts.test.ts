@@ -24,13 +24,24 @@ describe('parseDocumentPayloadSchema', () => {
           explanation: 'Blob Storage stores unstructured object data.',
           references: ['https://learn.microsoft.com/azure/storage/blobs/storage-blobs-introduction'],
           parseConfidence: 0.9,
+          confidenceReasons: [
+            { code: 'stem-present', message: 'Question stem was assembled successfully', severity: 'info' },
+          ],
           needsReview: false,
           topic: 'Storage',
         },
       ],
+      decision: {
+        status: 'completed',
+        overallConfidence: 0.9,
+        reasons: [
+          { code: 'all-questions-complete', message: 'All normalized questions cleared the review threshold', severity: 'info' },
+        ],
+      },
     });
 
     expect(payload.questions[0].topic).toBe('Storage');
+    expect(payload.decision?.status).toBe('completed');
   });
 
   it('accepts reviewable questions without detected options', () => {
@@ -53,6 +64,9 @@ describe('parseDocumentPayloadSchema', () => {
           explanation: null,
           references: [],
           parseConfidence: 0.4,
+          confidenceReasons: [
+            { code: 'options-missing', message: 'No answer options were detected', severity: 'error', pageNumber: 1 },
+          ],
           needsReview: true,
           topic: null,
         },

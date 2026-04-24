@@ -41,6 +41,14 @@ class StubExtractor:
                                 block_id="p1-b2",
                                 page_number=1,
                                 reading_order=2,
+                                text="B. Azure Files",
+                                source_extractor_name=self.descriptor.name,
+                                source_extractor_version=self.descriptor.version,
+                            ),
+                            CanonicalBlock(
+                                block_id="p1-b3",
+                                page_number=1,
+                                reading_order=3,
                                 text="Answer: A",
                                 source_extractor_name=self.descriptor.name,
                                 source_extractor_version=self.descriptor.version,
@@ -76,7 +84,10 @@ def test_cli_pipeline_uses_configured_extractor_emits_compatible_payload_and_per
     assert output["metrics"]["questionCount"] == 1
     assert output["questions"][0]["questionText"] == "Which service stores blobs?"
     assert output["questions"][0]["options"][0]["isCorrect"] is True
+    assert output["questions"][0]["confidenceReasons"][0]["code"] == "stem-present"
     assert output["parseJob"]["status"] == "completed"
+    assert output["parseJob"]["confidence"]["overallConfidence"] >= 0.85
+    assert output["parseJob"]["decision"]["status"] == "completed"
 
     artifact_paths = {
         artifact["kind"]: artifact["path"] for artifact in output["parseJob"]["artifacts"]

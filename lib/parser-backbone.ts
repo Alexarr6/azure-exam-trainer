@@ -93,6 +93,13 @@ export const parseWarningSchema = z.object({
   pageNumber: z.number().int().positive().optional(),
 });
 
+export const confidenceReasonSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+  severity: z.enum(['info', 'warning', 'error']).default('info'),
+  pageNumber: z.number().int().positive().optional(),
+});
+
 export const parseJobStatusSchema = z.enum([
   'queued',
   'extracting',
@@ -110,6 +117,17 @@ export const parseJobSchema = z.object({
   extractor: extractorDescriptorSchema,
   warnings: z.array(parseWarningSchema).default([]),
   artifacts: z.array(artifactMetadataSchema).default([]),
+  confidence: z.object({
+    overallConfidence: z.number().min(0).max(1),
+    completedQuestions: z.number().int().nonnegative(),
+    needsReviewQuestions: z.number().int().nonnegative(),
+    reasons: z.array(confidenceReasonSchema).default([]),
+  }).optional(),
+  decision: z.object({
+    status: z.enum(['completed', 'needs_review', 'failed']),
+    overallConfidence: z.number().min(0).max(1),
+    reasons: z.array(confidenceReasonSchema).default([]),
+  }).optional(),
   startedAt: z.string().datetime(),
   completedAt: z.string().datetime().optional(),
 });

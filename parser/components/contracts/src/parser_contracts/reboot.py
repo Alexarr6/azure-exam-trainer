@@ -2,6 +2,8 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+from parser_contracts.models import ConfidenceReason, ParseDecision
+
 
 class ExtractorCapabilities(BaseModel):
     supports_ocr: bool = False
@@ -87,6 +89,13 @@ class ParseWarning(BaseModel):
     page_number: int | None = None
 
 
+class ParseJobConfidence(BaseModel):
+    overall_confidence: float = 0.0
+    completed_questions: int = 0
+    needs_review_questions: int = 0
+    reasons: list[ConfidenceReason] = Field(default_factory=list)
+
+
 class ParseJob(BaseModel):
     job_id: str
     document_sha256: str
@@ -102,6 +111,8 @@ class ParseJob(BaseModel):
     extractor: ExtractorDescriptor
     warnings: list[ParseWarning] = Field(default_factory=list)
     artifacts: list[ParseArtifact] = Field(default_factory=list)
+    confidence: ParseJobConfidence | None = None
+    decision: ParseDecision | None = None
     started_at: str
     completed_at: str | None = None
 

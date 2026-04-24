@@ -1,4 +1,11 @@
-from parser_contracts.models import ParseMetrics, ParsedDocument, ParsedOption, ParsedQuestion
+from parser_contracts.models import (
+    ConfidenceReason,
+    ParseDecision,
+    ParseMetrics,
+    ParsedDocument,
+    ParsedOption,
+    ParsedQuestion,
+)
 from parser_contracts.reboot import (
     LEGACY_PARSER_BASELINE,
     CanonicalBlock,
@@ -12,11 +19,13 @@ from parser_contracts.reboot import (
     ExtractorDescriptor,
     ParseArtifact,
     ParseJob,
+    ParseJobConfidence,
     ParseWarning,
 )
 
 __all__ = [
     "CanonicalBlock",
+    "ConfidenceReason",
     "CanonicalBoundingBox",
     "CanonicalDocument",
     "CanonicalPage",
@@ -28,6 +37,8 @@ __all__ = [
     "LEGACY_PARSER_BASELINE",
     "ParseArtifact",
     "ParseJob",
+    "ParseJobConfidence",
+    "ParseDecision",
     "ParseMetrics",
     "ParseWarning",
     "ParsedDocument",

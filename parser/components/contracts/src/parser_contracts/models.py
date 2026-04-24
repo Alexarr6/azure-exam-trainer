@@ -1,4 +1,13 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+
+class ConfidenceReason(BaseModel):
+    code: str
+    message: str
+    severity: Literal["info", "warning", "error"] = "info"
+    page_number: int | None = None
 
 
 class ParsedOption(BaseModel):
@@ -17,6 +26,7 @@ class ParsedQuestion(BaseModel):
     explanation: str | None = None
     references: list[str] = Field(default_factory=list)
     parse_confidence: float = 0.0
+    confidence_reasons: list[ConfidenceReason] = Field(default_factory=list)
     needs_review: bool = True
     topic: str | None = None
 
@@ -29,7 +39,14 @@ class ParseMetrics(BaseModel):
     ocr_available: bool = False
 
 
+class ParseDecision(BaseModel):
+    status: Literal["completed", "needs_review", "failed"]
+    overall_confidence: float = 0.0
+    reasons: list[ConfidenceReason] = Field(default_factory=list)
+
+
 class ParsedDocument(BaseModel):
     parser_version: str = "0.1.0"
     metrics: ParseMetrics
     questions: list[ParsedQuestion] = Field(default_factory=list)
+    decision: ParseDecision | None = None

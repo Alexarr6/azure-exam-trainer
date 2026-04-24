@@ -28,6 +28,9 @@ def test_normalize_canonical_document_segments_and_assembles_question() -> None:
     assert [option.label for option in parsed.questions[0].options] == ["A", "B"]
     assert parsed.questions[0].options[1].is_correct is True
     assert parsed.questions[0].final_answer == "B"
+    assert parsed.questions[0].confidence_reasons[0].code == "stem-present"
+    assert parsed.decision is not None
+    assert parsed.decision.status == "completed"
 
 
 def test_normalize_canonical_document_groups_wrapped_option_lines_and_filters_chrome() -> None:
@@ -100,6 +103,9 @@ def test_normalize_canonical_document_filters_recurrent_chrome_and_handles_multi
     assert parsed.questions[0].options[0].text == "Assign a system-managed identity"
     assert parsed.questions[0].options[1].text == "Rotate the storage account keys"
     assert all("Exam AZ-204" not in warning for warning in parsed.metrics.warnings)
+    assert any(
+        reason.code == "multi-block-evidence" for reason in parsed.questions[0].confidence_reasons
+    )
 
 
 def test_normalize_canonical_document_warns_for_unmatched_blocks_before_question() -> None:
@@ -119,6 +125,21 @@ def test_normalize_canonical_document_warns_for_unmatched_blocks_before_question
     assert parsed.metrics.warnings[0].startswith(
         "Page 1: ignored block before first question marker"
     )
+
+
+def test_normalize_canonical_document_marks_failed_when_no_questions_are_normalized() -> None:
+    document = CanonicalDocument(
+        source_name="sample.pdf",
+        extractor=LegacyPyMuPDFTextAdapter.descriptor,
+        pages=[CanonicalPage(page_number=1, blocks=[_block(1, 0, "Preface only")])],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert parsed.metrics.question_count == 0
+    assert parsed.decision is not None
+    assert parsed.decision.status == "failed"
+    assert parsed.decision.reasons[0].code == "no-questions-normalized"
 
 
 def _block(

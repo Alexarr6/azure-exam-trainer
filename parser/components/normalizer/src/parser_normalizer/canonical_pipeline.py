@@ -19,6 +19,7 @@ from parser_normalizer.questions import (
     TOPIC_RE,
     _extract_inline_options,
 )
+from parser_normalizer.scoring import decide_document_status, score_question
 
 QUESTION_START_RE = re.compile(r"(?im)^\s*(?:question\s+)?(?P<number>\d+)[\).:-]?\s*(?P<body>.*)$")
 OPTION_RE = re.compile(r"(?im)^\s*(?P<label>[A-D])[\).:-]\s*(?P<body>.+)$")
@@ -63,6 +64,7 @@ def normalize_canonical_document(document: CanonicalDocument) -> ParsedDocument:
             ocr_available=document.extractor.capabilities.supports_ocr,
         ),
         questions=questions,
+        decision=decide_document_status(questions),
     )
 
 
@@ -183,29 +185,25 @@ def assemble_question_candidate(candidate: QuestionCandidate, *, ordinal: int) -
             item.strip(" -") for item in references_match.group("body").splitlines() if item.strip()
         ]
 
-    confidence = 0.4
-    if options:
-        confidence += 0.2
-    if final_answer:
-        confidence += 0.2
-    if explanation_match:
-        confidence += 0.1
-    if references:
-        confidence += 0.05
-    if len(candidate.blocks) > 1:
-        confidence += 0.05
-    confidence = min(confidence, 0.99)
-
     if not options:
         label = candidate.question_number or str(ordinal)
         warnings.append(f"Page {candidate.page_number}: question {label} has no options")
-        confidence = min(confidence, 0.45)
 
     question_text = _join_text_parts(question_lines)
     if not question_text:
         label = candidate.question_number or str(ordinal)
         warnings.append(f"Page {candidate.page_number}: question {label} has empty stem")
-        confidence = min(confidence, 0.35)
+
+    explanation = explanation_match.group("body").strip() if explanation_match else None
+    confidence, confidence_reasons, needs_review = score_question(
+        source_page=candidate.page_number,
+        question_text=question_text,
+        options=options,
+        final_answer=final_answer,
+        explanation=explanation,
+        references=references,
+        spans_multiple_blocks=len(candidate.blocks) > 1,
+    )
 
     return AssembledQuestion(
         question=ParsedQuestion(
@@ -214,10 +212,11 @@ def assemble_question_candidate(candidate: QuestionCandidate, *, ordinal: int) -
             question_text=question_text,
             options=options,
             final_answer=final_answer,
-            explanation=explanation_match.group("body").strip() if explanation_match else None,
+            explanation=explanation,
             references=references,
             parse_confidence=confidence,
-            needs_review=confidence < 0.85,
+            confidence_reasons=confidence_reasons,
+            needs_review=needs_review,
             topic=topic_match.group("body").strip() if topic_match else None,
         ),
         warnings=warnings,
