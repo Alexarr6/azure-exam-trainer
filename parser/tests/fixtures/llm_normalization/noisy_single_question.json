@@ -1,0 +1,17 @@
+{
+  "name": "noisy_single_question",
+  "input_block": "Question 12\nYou need to configure Azure storage access. Which two actions should you perform? Each correct answer presents part of the solution.\nA. Create a managed identity\nB. Enable anonymous blob public access\nC. Assign the Storage Blob Data Reader role\nD. Rotate the tenant ID weekly\nCorrect Answer: A,C\nExplanation: Managed identities can authenticate to Azure resources. RBAC assignment grants the required data-plane access.\nReference: https://learn.microsoft.com/azure/storage/blobs/authorize-access-azure-active-directory\nMost Voted\nDiscussion 8 comments",
+  "expected_output": {
+    "question_text": "You need to configure Azure storage access. Which two actions should you perform? Each correct answer presents part of the solution.",
+    "options": [
+      { "label": "A", "text": "Create a managed identity" },
+      { "label": "B", "text": "Enable anonymous blob public access" },
+      { "label": "C", "text": "Assign the Storage Blob Data Reader role" },
+      { "label": "D", "text": "Rotate the tenant ID weekly" }
+    ],
+    "correct_answers": ["A", "C"],
+    "explanation": "Managed identities can authenticate to Azure resources. RBAC assignment grants the required data-plane access.",
+    "references": ["https://learn.microsoft.com/azure/storage/blobs/authorize-access-azure-active-directory"],
+    "review_flags": ["noise_removed"]
+  }
+}

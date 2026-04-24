@@ -25,6 +25,24 @@ export const artifactMetadataSchema = z.object({
   description: z.string().min(1).optional(),
 });
 
+export const llmNormalizationCandidateSchema = z.object({
+  source_ordinal: z.number().int().positive(),
+  source_page: z.number().int().positive().nullable().optional(),
+  status: z.enum(['skipped', 'pending', 'failed', 'completed']),
+  reason_code: z.string().min(1),
+  reason: z.string().min(1),
+});
+
+export const llmNormalizationStageSchema = z.object({
+  stage_name: z.literal('llm_normalization').default('llm_normalization'),
+  stage_version: z.string().min(1),
+  schema_version: z.string().min(1),
+  prompt_version: z.string().min(1),
+  provider: z.string().min(1).nullable().optional(),
+  status: z.enum(['skipped', 'pending', 'failed', 'completed']),
+  candidates: z.array(llmNormalizationCandidateSchema).default([]),
+});
+
 export const extractorDescriptorSchema = z.object({
   name: z.string().min(1),
   version: z.string().min(1),
@@ -117,6 +135,7 @@ export const parseJobSchema = z.object({
   extractor: extractorDescriptorSchema,
   warnings: z.array(parseWarningSchema).default([]),
   artifacts: z.array(artifactMetadataSchema).default([]),
+  llm_normalization: llmNormalizationStageSchema.optional(),
   confidence: z.object({
     overallConfidence: z.number().min(0).max(1),
     completedQuestions: z.number().int().nonnegative(),

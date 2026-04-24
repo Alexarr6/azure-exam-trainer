@@ -76,6 +76,22 @@ describe('parser reboot backbone contracts', () => {
           createdAt: '2026-04-24T12:15:00Z',
         },
       ],
+      llm_normalization: {
+        stage_name: 'llm_normalization',
+        stage_version: '2026-04-24.v1',
+        schema_version: '2026-04-24.v1',
+        prompt_version: '2026-04-24.v1',
+        status: 'pending',
+        candidates: [
+          {
+            source_ordinal: 1,
+            source_page: 2,
+            status: 'pending',
+            reason_code: 'provider-not-configured',
+            reason: 'Candidate is reviewable but still salvageable by bounded LLM normalization',
+          },
+        ],
+      },
       confidence: {
         overallConfidence: 0.91,
         completedQuestions: 12,
@@ -95,6 +111,7 @@ describe('parser reboot backbone contracts', () => {
     });
 
     expect(job.status).toBe('canonicalized');
+    expect(job.llm_normalization?.status).toBe('pending');
     expect(job.confidence?.needsReviewQuestions).toBe(1);
     expect(job.artifacts[0].path).toContain('var/parser/job-001');
   });

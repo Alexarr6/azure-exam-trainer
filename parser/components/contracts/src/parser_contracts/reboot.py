@@ -96,6 +96,24 @@ class ParseJobConfidence(BaseModel):
     reasons: list[ConfidenceReason] = Field(default_factory=list)
 
 
+class LlmNormalizationCandidateState(BaseModel):
+    source_ordinal: int
+    source_page: int | None = None
+    status: Literal["skipped", "pending", "failed", "completed"]
+    reason_code: str
+    reason: str
+
+
+class LlmNormalizationStage(BaseModel):
+    stage_name: Literal["llm_normalization"] = "llm_normalization"
+    stage_version: str
+    schema_version: str
+    prompt_version: str
+    provider: str | None = None
+    status: Literal["skipped", "pending", "failed", "completed"]
+    candidates: list[LlmNormalizationCandidateState] = Field(default_factory=list)
+
+
 class ParseJob(BaseModel):
     job_id: str
     document_sha256: str
@@ -111,6 +129,7 @@ class ParseJob(BaseModel):
     extractor: ExtractorDescriptor
     warnings: list[ParseWarning] = Field(default_factory=list)
     artifacts: list[ParseArtifact] = Field(default_factory=list)
+    llm_normalization: LlmNormalizationStage | None = None
     confidence: ParseJobConfidence | None = None
     decision: ParseDecision | None = None
     started_at: str

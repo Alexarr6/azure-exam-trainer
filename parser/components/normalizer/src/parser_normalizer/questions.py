@@ -80,7 +80,9 @@ def normalize_document(pages: list[dict[str, object]]) -> ParsedDocument:
             if not options and lines:
                 options = _extract_inline_options(lines)
 
-            final_answer_match = FINAL_ANSWER_RE.search(chunk) or INLINE_FINAL_ANSWER_RE.search(chunk)
+            final_answer_match = FINAL_ANSWER_RE.search(chunk) or INLINE_FINAL_ANSWER_RE.search(
+                chunk
+            )
             explanation_match = EXPLANATION_RE.search(chunk)
             references_match = REFERENCES_RE.search(chunk)
             topic_match = TOPIC_RE.search(chunk)

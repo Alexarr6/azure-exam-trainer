@@ -8,6 +8,7 @@ from pathlib import Path
 
 from parser_contracts import (
     ExtractResult,
+    LlmNormalizationStage,
     ParseArtifact,
     ParseJob,
     ParseJobConfidence,
@@ -83,6 +84,11 @@ def persist_parse_job(
         completed_at=completed_at,
     ).model_copy(
         update={
+            "llm_normalization": (
+                LlmNormalizationStage.model_validate(parsed_document.llm_normalization)
+                if parsed_document.llm_normalization
+                else None
+            ),
             "confidence": ParseJobConfidence(
                 overall_confidence=decision.overall_confidence if decision else 0.0,
                 completed_questions=(
@@ -178,6 +184,11 @@ def build_cli_payload(parsed_document: ParsedDocument, parse_job: ParseJob) -> d
                 }
                 for artifact in parse_job.artifacts
             ],
+            **(
+                {"llmNormalization": parse_job.llm_normalization}
+                if parse_job.llm_normalization
+                else {}
+            ),
             **(
                 {
                     "confidence": {
@@ -281,6 +292,8 @@ def build_normalized_questions_payload(parsed_document: ParsedDocument) -> dict[
     }
     if parsed_document.decision:
         payload["decision"] = parsed_document.decision.model_dump(mode="json")
+    if parsed_document.llm_normalization:
+        payload["llmNormalization"] = parsed_document.llm_normalization
     return payload
 
 

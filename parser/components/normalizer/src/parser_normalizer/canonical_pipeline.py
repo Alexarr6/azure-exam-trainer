@@ -19,6 +19,11 @@ from parser_normalizer.questions import (
     TOPIC_RE,
     _extract_inline_options,
 )
+from parser_normalizer.llm_normalization import (
+    LlmNormalizationRuntimeConfig,
+    build_llm_normalization_stage,
+    reason_for_candidate_state,
+)
 from parser_normalizer.scoring import decide_document_status, score_question
 
 QUESTION_START_RE = re.compile(r"(?im)^\s*(?:question\s+)?(?P<number>\d+)[\).:-]?\s*(?P<body>.*)$")
@@ -45,7 +50,11 @@ class AssembledQuestion:
     warnings: list[str]
 
 
-def normalize_canonical_document(document: CanonicalDocument) -> ParsedDocument:
+def normalize_canonical_document(
+    document: CanonicalDocument,
+    *,
+    llm_runtime_config: LlmNormalizationRuntimeConfig | None = None,
+) -> ParsedDocument:
     candidates, segmentation_warnings = segment_question_candidates(document)
     assembled = [
         assemble_question_candidate(candidate, ordinal=index)
@@ -53,7 +62,43 @@ def normalize_canonical_document(document: CanonicalDocument) -> ParsedDocument:
     ]
 
     questions = [item.question for item in assembled]
+    candidate_chunks = [
+        "\n".join(block.text for block in candidate.blocks) for candidate in candidates
+    ]
+    llm_stage = build_llm_normalization_stage(
+        questions=questions,
+        candidate_chunks=candidate_chunks,
+        runtime_config=llm_runtime_config,
+    )
+    llm_reasons_by_ordinal = {
+        candidate.source_ordinal: reason_for_candidate_state(candidate)
+        for candidate in llm_stage.candidates
+        if candidate.status in {"pending", "failed"}
+    }
+    questions = [
+        question.model_copy(
+            update={
+                "confidence_reasons": question.confidence_reasons
+                + (
+                    [llm_reasons_by_ordinal[question.source_ordinal]]
+                    if question.source_ordinal in llm_reasons_by_ordinal
+                    else []
+                ),
+                "needs_review": question.needs_review
+                or question.source_ordinal in llm_reasons_by_ordinal,
+            }
+        )
+        for question in questions
+    ]
     warnings = segmentation_warnings + [warning for item in assembled for warning in item.warnings]
+    if llm_stage.status == "failed":
+        warnings.append(
+            "LLM normalization failed for at least one eligible candidate; kept deterministic output"
+        )
+    elif llm_stage.status == "pending":
+        warnings.append(
+            "LLM normalization left pending for eligible candidates; deterministic output was persisted"
+        )
 
     return ParsedDocument(
         metrics=ParseMetrics(
@@ -64,6 +109,7 @@ def normalize_canonical_document(document: CanonicalDocument) -> ParsedDocument:
             ocr_available=document.extractor.capabilities.supports_ocr,
         ),
         questions=questions,
+        llm_normalization=llm_stage.model_dump(mode="json"),
         decision=decide_document_status(questions),
     )
 

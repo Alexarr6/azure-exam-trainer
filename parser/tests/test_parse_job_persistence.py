@@ -91,6 +91,23 @@ def test_persist_parse_job_writes_normalized_questions_and_final_envelope(tmp_pa
                 }
             ],
         },
+        llm_normalization={
+            "stage_name": "llm_normalization",
+            "stage_version": "2026-04-24.v1",
+            "schema_version": "2026-04-24.v1",
+            "prompt_version": "2026-04-24.v1",
+            "provider": None,
+            "status": "skipped",
+            "candidates": [
+                {
+                    "source_ordinal": 1,
+                    "source_page": 1,
+                    "status": "skipped",
+                    "reason_code": "not-needed",
+                    "reason": "Deterministic assembly was already clean enough",
+                }
+            ],
+        },
     )
 
     parse_job, normalized_path = persist_parse_job(
@@ -123,8 +140,10 @@ def test_persist_parse_job_writes_normalized_questions_and_final_envelope(tmp_pa
     assert persisted_job["artifacts"][-1]["kind"] == "normalized_questions"
     assert persisted_job["confidence"]["overall_confidence"] == 0.9
     assert persisted_job["decision"]["status"] == "completed"
+    assert persisted_job["llm_normalization"]["status"] == "skipped"
     normalized_payload = json.loads(Path(normalized_path).read_text(encoding="utf-8"))
     assert normalized_payload["decision"]["status"] == "completed"
+    assert normalized_payload["llmNormalization"]["prompt_version"] == "2026-04-24.v1"
 
 
 def test_persist_parse_job_uses_explicit_decision_for_needs_review_status(tmp_path: Path) -> None:

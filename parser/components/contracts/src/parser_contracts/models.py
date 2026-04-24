@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ConfidenceReason(BaseModel):
@@ -50,3 +50,32 @@ class ParsedDocument(BaseModel):
     metrics: ParseMetrics
     questions: list[ParsedQuestion] = Field(default_factory=list)
     decision: ParseDecision | None = None
+    llm_normalization: dict[str, object] | None = None
+
+
+class LlmNormalizedOption(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    text: str
+
+
+class LlmNormalizedQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question_text: str
+    options: list[LlmNormalizedOption] = Field(default_factory=list)
+    correct_answers: list[str] = Field(default_factory=list)
+    explanation: str = ""
+    references: list[str] = Field(default_factory=list)
+    review_flags: list[
+        Literal[
+            "noise_removed",
+            "answer_inferred_from_block",
+            "references_ambiguous",
+            "explanation_ambiguous",
+            "multiple_questions_suspected",
+            "options_incomplete",
+            "needs_human_review",
+        ]
+    ] = Field(default_factory=list)

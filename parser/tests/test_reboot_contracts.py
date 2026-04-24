@@ -1,4 +1,4 @@
-from parser_contracts import ExtractorDescriptor, ParseJob
+from parser_contracts import ExtractorDescriptor, LlmNormalizedQuestion, ParseJob
 from parser_extractor import AzureDocumentIntelligenceAdapter, LegacyPyMuPDFTextAdapter
 
 
@@ -53,3 +53,35 @@ def test_azure_adapter_descriptor_declares_remote_layout_capability() -> None:
             "supports_remote_processing": True,
         },
     )
+
+
+def test_llm_normalization_schema_is_strict() -> None:
+    normalized = LlmNormalizedQuestion.model_validate(
+        {
+            "question_text": "Which service stores blobs?",
+            "options": [{"label": "A", "text": "Azure Blob Storage"}],
+            "correct_answers": ["A"],
+            "explanation": "",
+            "references": [],
+            "review_flags": ["noise_removed"],
+        }
+    )
+
+    assert normalized.correct_answers == ["A"]
+
+    try:
+        LlmNormalizedQuestion.model_validate(
+            {
+                "question_text": "Which service stores blobs?",
+                "options": [],
+                "correct_answers": [],
+                "explanation": "",
+                "references": [],
+                "review_flags": [],
+                "extra": True,
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        assert "extra" in str(exc)
+    else:  # pragma: no cover - defensive
+        raise AssertionError("Expected strict llm normalization schema to reject unknown fields")

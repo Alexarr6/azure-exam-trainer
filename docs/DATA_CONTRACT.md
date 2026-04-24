@@ -98,6 +98,15 @@ States:
 - `needs_review`
 - `failed`
 
+Optional runtime stage between candidate assembly and final normalization:
+- `llm_normalization`
+- current policy: bounded cleaner only, gated per candidate, no provider invocation wired in this pass
+- parse jobs may record per-candidate stage states:
+  - `skipped`: deterministic path was already clean enough or stage disabled
+  - `pending`: candidate looked salvageable but no active provider/implementation was available
+  - `failed`: a future provider attempt failed validation/runtime checks; deterministic output must still survive
+  - `completed`: reserved for future validated LLM cleanups
+
 Artifact kinds:
 - `extractor_raw`
 - `canonical_document`
@@ -133,6 +142,20 @@ The current Node upload flow still consumes:
 
 This remains the persistence boundary for now.
 The reboot adds an upstream backbone before that payload, rather than replacing the app contract immediately.
+
+## LLM normalization contract (Phase 6 seam)
+- integration point: `candidate assembly -> llm_normalization (optional/gated) -> final normalization`
+- schema version: `2026-04-24.v1`
+- prompt version: `2026-04-24.v1`
+- strict output shape (unknown fields rejected):
+  - `question_text`
+  - `options[]`
+  - `correct_answers[]`
+  - `explanation`
+  - `references[]`
+  - `review_flags[]`
+- v1 does **not** emit multi-question output; suspected mixed blocks must use `multiple_questions_suspected`
+- if the stage is skipped, pending, or fails, the deterministic candidate continues through the current normalization path without breaking downstream payload compatibility
 
 ## Idempotency strategy
 - Documents are keyed by PDF `sha256`.

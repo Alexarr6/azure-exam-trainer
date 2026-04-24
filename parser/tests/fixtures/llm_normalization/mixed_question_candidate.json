@@ -1,0 +1,15 @@
+{
+  "name": "mixed_question_candidate",
+  "input_block": "Question 51\nYou need to select a service.\nA. Azure Functions\nB. Azure Kubernetes Service\nCorrect Answer: A\nQuestion 52\nYou need to configure backup retention.\nA. 7 days\nB. 30 days",
+  "expected_output": {
+    "question_text": "You need to select a service.",
+    "options": [
+      { "label": "A", "text": "Azure Functions" },
+      { "label": "B", "text": "Azure Kubernetes Service" }
+    ],
+    "correct_answers": ["A"],
+    "explanation": "",
+    "references": [],
+    "review_flags": ["multiple_questions_suspected", "needs_human_review"]
+  }
+}

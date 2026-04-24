@@ -1,0 +1,16 @@
+{
+  "name": "answer_contamination",
+  "input_block": "44. A company plans to use Azure Policy. Drag and drop the effects to the correct descriptions. Answer: B\nA. Append\nB. Audit\nC. Deny\nReference: Microsoft Learn - Policy effects\nShow Suggested Answer\nDiscussion 12 comments",
+  "expected_output": {
+    "question_text": "A company plans to use Azure Policy. Drag and drop the effects to the correct descriptions.",
+    "options": [
+      { "label": "A", "text": "Append" },
+      { "label": "B", "text": "Audit" },
+      { "label": "C", "text": "Deny" }
+    ],
+    "correct_answers": ["B"],
+    "explanation": "",
+    "references": ["Microsoft Learn - Policy effects"],
+    "review_flags": ["noise_removed", "needs_human_review"]
+  }
+}

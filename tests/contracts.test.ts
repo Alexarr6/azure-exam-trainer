@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDocumentPayloadSchema } from '@/lib/contracts';
+import { llmNormalizationOutputSchema, parseDocumentPayloadSchema } from '@/lib/contracts';
 
 describe('parseDocumentPayloadSchema', () => {
   it('accepts normalized parser payloads', () => {
@@ -75,5 +75,17 @@ describe('parseDocumentPayloadSchema', () => {
 
     expect(payload.questions[0].options).toHaveLength(0);
     expect(payload.questions[0].needsReview).toBe(true);
+  });
+
+  it('rejects unknown fields in strict llm normalization output schema', () => {
+    expect(() => llmNormalizationOutputSchema.parse({
+      question_text: 'Which service stores blobs?',
+      options: [{ label: 'A', text: 'Azure Blob Storage' }],
+      correct_answers: ['A'],
+      explanation: '',
+      references: [],
+      review_flags: ['noise_removed'],
+      extra: true,
+    })).toThrow();
   });
 });
