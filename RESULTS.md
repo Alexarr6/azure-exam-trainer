@@ -1,60 +1,62 @@
 # RESULTS.md
 
 ## Resumen de entrega
-Se completó la siguiente fase lógica del reboot modular: el pipeline ahora genera scoring explícito y trazable de confidence, persiste reasons/señales en `ParseJob` y `normalized_questions`, y formaliza la decisión final `completed|needs_review|failed` sin romper el payload downstream actual.
+Se completó la siguiente fase acordada de Fase 6: el pipeline ahora materializa `llm_normalization` como seam/runtime stage opcional entre candidate assembly y final normalization, con schema estricto versionado, prompt versionado, gating + failure handling en `ParseJob`, fixtures/tests y sin conectar todavía ningún proveedor real.
 
 ## Cambios realizados
-- `parser/components/normalizer/src/parser_normalizer/scoring.py`
-  - nueva capa separada de scoring para evaluar stem, opciones, final answer, explicación, referencias y evidencia multi-block
-  - devuelve score, reasons explícitas y flag `needs_review`, además de la decisión agregada del documento
+- `parser/components/normalizer/src/parser_normalizer/llm_normalization.py`
+  - nuevo seam runtime para `llm_normalization`
+  - define versiones `stage/schema/prompt`
+  - aplica gating por candidato y registra estados `skipped | pending | failed | completed`
+  - deja el stage en `pending` cuando un candidato sería elegible pero no hay proveedor activo/configurado
 - `parser/components/normalizer/src/parser_normalizer/canonical_pipeline.py`
-  - delega el cálculo de confidence al módulo de scoring
-  - añade `confidence_reasons` por pregunta y `decision` agregada del documento normalizado
+  - inserta el stage opcional entre assembly y normalization final
+  - conserva el output determinista actual cuando el stage se omite o queda pendiente
+  - añade reasons de review cuando hay candidatos elegibles pendientes/fallidos
 - `parser/components/contracts/src/parser_contracts/models.py`
-  - incorpora `ConfidenceReason` y `ParseDecision`
-  - amplía `ParsedQuestion` con `confidence_reasons` y `ParsedDocument` con `decision`
-- `parser/components/contracts/src/parser_contracts/reboot.py`
-  - amplía `ParseJob` con `confidence` y `decision` para trazabilidad explícita del estado final
-- `parser/components/contracts/src/parser_contracts/__init__.py`
-  - reexporta los nuevos contratos sin romper imports existentes
-- `parser/bases/cli/src/parser_cli/parse_job.py`
-  - usa la `decision` normalizada para resolver el estado final del parse
-  - persiste `confidence`/`decision` en `parse_job.json`
-  - expone `confidenceReasons` por pregunta y metadata agregada de confidence/decision en el payload CLI
-  - añade `decision` al artifact `normalized_questions.json`
-- `lib/contracts.ts` y `lib/parser-backbone.ts`
-  - reflejan los nuevos campos opcionales en los contratos TS/Zod manteniendo compatibilidad con el consumidor actual
-- `parser/tests/test_parse_job_persistence.py`
-  - cubre persistencia de `confidence`/`decision` y un caso explícito de `needs_review`
-- `parser/tests/test_canonical_pipeline.py`
-  - cubre reasons por pregunta y decisión `failed` cuando no se normaliza ninguna pregunta
-- `parser/tests/test_cli_pipeline.py`
-  - verifica reasons de confidence y metadata agregada en la salida CLI
-- `tests/contracts.test.ts` y `tests/parser-backbone.test.ts`
-  - validan los nuevos campos opcionales en los contratos TS
+  - incorpora el schema estricto `LlmNormalizedQuestion` / `LlmNormalizedOption` con `extra="forbid"`
+  - mantiene el shape mínimo acordado: `question_text`, `options`, `correct_answers`, `explanation`, `references`, `review_flags`
+- `parser/components/contracts/src/parser_contracts/reboot.py` y `lib/parser-backbone.ts`
+  - amplían el `ParseJob` con metadata explícita del stage `llm_normalization`
+  - registran estado y razón por candidato sin romper el contrato downstream vigente
+- `lib/contracts.ts`
+  - añade el schema Zod estricto equivalente para la salida LLM y el metadata opcional del stage
+- `parser/prompts/llm_normalization/2026-04-24.v1.txt`
+  - prompt template en inglés, versionado, con limpieza de ruido, anti-invention, JSON-only y ejemplos de single noisy, answer contamination y mixed-question candidate
+- `parser/tests/fixtures/llm_normalization/*.json`
+  - fixtures versionados para noisy single-question, answer contamination y mixed-question candidate con `multiple_questions_suspected`
+- `parser/tests/test_llm_normalization.py`
+  - valida schema estricto, prompt artifact y gating/runtime behavior sin proveedor real
+- `parser/tests/test_parse_job_persistence.py`, `parser/tests/test_reboot_contracts.py`, `tests/contracts.test.ts`, `tests/parser-backbone.test.ts`
+  - cubren persistence del stage, contratos Python/TS y rechazo de campos desconocidos
+- `docs/DATA_CONTRACT.md`
+  - documenta el punto de integración, estados del stage y política de fallback sin proveedor
 - `STATUS.md`
   - actualizado al cierre de esta pasada
 
 ## Verificación ejecutada
-- `/home/node/.local/bin/uv --directory parser run pytest tests/test_parse_job_persistence.py tests/test_canonical_pipeline.py tests/test_cli_pipeline.py tests/test_normalizer.py tests/test_extractor_selector.py tests/test_reboot_contracts.py tests/test_azure_document_intelligence_adapter.py` → OK
+- `/home/node/.local/bin/uv --directory parser run pytest tests/test_llm_normalization.py tests/test_parse_job_persistence.py tests/test_reboot_contracts.py tests/test_canonical_pipeline.py` → OK
 - `/home/node/.local/bin/uv --directory parser run ruff check .` → OK
-- `/home/node/.local/bin/uv --directory parser run ruff format bases/cli/src/parser_cli/parse_job.py components/normalizer/src/parser_normalizer/scoring.py tests/test_canonical_pipeline.py` → OK
-- `./node_modules/.bin/tsc --noEmit` → OK
+- `/home/node/.local/bin/uv --directory parser run ruff format bases/cli/src/parser_cli/parse_job.py components/contracts/src/parser_contracts/__init__.py components/contracts/src/parser_contracts/models.py components/contracts/src/parser_contracts/reboot.py components/normalizer/src/parser_normalizer/canonical_pipeline.py components/normalizer/src/parser_normalizer/llm_normalization.py components/normalizer/src/parser_normalizer/questions.py tests/test_llm_normalization.py tests/test_parse_job_persistence.py tests/test_reboot_contracts.py` → OK
 - `./node_modules/.bin/vitest run tests/contracts.test.ts tests/parser-backbone.test.ts` → OK
+- `./node_modules/.bin/tsc --noEmit` → OK
+- `pnpm ...` vía Corepack no se pudo usar localmente por permisos de cache en `/usr/local/share/corepack/v1`; se sustituyó por binarios locales del repo (`./node_modules/.bin/...`) sin perder cobertura de verificación
 
 ## Riesgos / limitaciones abiertas
-- La llamada real end-to-end a Azure DI sigue sin verificarse en este entorno por falta de credenciales/recurso; la integración quedó validada por fixtures/tests y seam de configuración, no por ejecución remota real.
-- El scoring sigue siendo heurístico aunque ahora es explícito y auditable; PDFs con fragmentación severa, respuestas no estándar o chrome menos repetitivo pueden seguir empujando casos buenos a `needs_review` o viceversa.
-- El parser legacy de texto plano no se ha migrado todavía a este mismo scoring explícito; sigue como baseline congelado y seleccionable.
-- Hay un directorio `var/test-pdfs` preexistente con ownership `root`; no afectó a esta pasada, pero impide limpieza local sin permisos elevados.
+- No hay proveedor real conectado todavía, así que el stage sólo puede quedar `skipped` o `pending` en uso normal; `failed/completed` quedan preparados contractualmente para la integración futura.
+- El gating actual es heurístico y conservador; con muestras reales puede requerir ajuste para evitar mandar demasiados candidatos a `pending`/review.
+- `ParsedDocument.llm_normalization` quedó tipado de forma ligera para evitar acoplamiento circular entre contratos del pipeline y envelope del parse job; si más adelante crece el metadata, convendrá endurecer ese tipado.
+- La detección de mixed questions sigue siendo de v1: marca review con `multiple_questions_suspected`, pero no rescata múltiples registros automáticamente.
 
 ## Siguiente paso exacto
-1. Endurecer segmentación/assembly para stems/opciones muy fragmentados y continuidad multi-page más agresiva.
-2. Afinar scoring con señales adicionales de consistencia entre answer/options/explanation usando fixtures ambiguos y rotos.
-3. Ejecutar smoke real con Azure DI cuando haya credenciales/recurso para contrastar las reasons generadas contra documentos reales.
+1. Añadir el adapter real de proveedor para `llm_normalization` (probable OpenRouter) detrás del seam existente.
+2. Validar estrictamente el JSON devuelto contra el schema `2026-04-24.v1` y persistir artifacts request/response redactados.
+3. Ejecutar muestras reales para calibrar mejor el gating (`disabled` vs `pending` vs `needs_review`) antes de habilitar el provider por defecto.
 
 ## Resumen git
 - Branch: `iter/003`
+- Commits de esta pasada:
+  - `5b84810 feat: add bounded llm normalization seam`
 - Para revisar/rollback tras esta pasada:
   - `git log --oneline -n 8`
-  - commits de esta pasada previstos: `feat: add explicit parse confidence scoring`, `docs: record confidence scoring phase results`
+  - rollback recomendado a `a922123` si se quiere volver al estado previo a esta fase

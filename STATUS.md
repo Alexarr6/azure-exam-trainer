@@ -1,23 +1,23 @@
 - State: DONE
-- Current phase: Planning addendum for Fase 6 — bounded `llm_normalization` inserted after candidate assembly and before final normalization/persistence
-- Last update: 2026-04-24 17:25 UTC
+- Current phase: Fase 6 implementation pass — bounded `llm_normalization` seam/runtime stage added between candidate assembly and final normalization
+- Last update: 2026-04-24 17:35 UTC
 
 ## Progress log
-- [x] Revisado el reboot plan vigente y la documentación de contratos antes de proponer la integración LLM
-- [x] Definido el punto exacto de integración: `candidate assembly -> deterministic pre-clean -> llm_normalization (gated) -> validation -> confidence/review`
-- [x] Documentado un schema JSON estricto y contenido para la fase: `question_text`, `options`, `correct_answers`, `explanation`, `references`, `review_flags`
-- [x] Redactado prompt en inglés con reglas anti-invención, JSON-only y ejemplos representativos de ruido, answer contamination y bloques mezclados
-- [x] Registrada la recomendación de **no** soportar `multiple_questions` como output principal en v1; tratarlo como `review_flag` para no complicar persistencia/scoring/provenance
-- [x] Actualizados `PLAN.md` y `docs/LLM_NORMALIZATION_PLAN.md` con gating, riesgos, mitigaciones y primer paso exacto para implementer
+- [x] Materializado `llm_normalization` como stage opcional y gated en el pipeline canónico, sin invocar aún proveedor real
+- [x] Versionados schema estricto `2026-04-24.v1` y prompt template `2026-04-24.v1` con reglas anti-invención, JSON-only y ejemplos representativos
+- [x] Añadido registro runtime en `ParseJob`/payloads para `skipped | pending | failed | completed` por candidato elegible
+- [x] Añadido handling para no romper el pipeline cuando no hay proveedor activo: se conserva la salida determinista y se deja el stage en `skipped` o `pending`
+- [x] Añadidos fixtures/tests para noisy single-question, answer contamination y mixed-question candidate con `multiple_questions_suspected`
+- [x] Verificados contratos Python/TS, persistence del `ParseJob`, prompt artifact y gating/failure handling localmente
 
 ## Blockers
-- No hay bloqueo de planning
-- Sigue pendiente validación posterior con muestras reales para comprobar si el schema mínimo aguanta casos frecuentes de mezcla severa
+- No hay bloqueo para esta pasada
+- La llamada real a proveedor LLM/OpenRouter sigue intencionadamente fuera de alcance
 
 ## Pending approvals
-- Decidir si el implementer debe limitar el primer paso a contratos/fixtures/prompt versionado o si también puede dejar preparado el seam runtime sin proveedor activo
+- Ninguna para cerrar esta fase; el siguiente gate humano es decidir cuándo conectar el provider real detrás del seam ya versionado
 
 ## Next steps
-- Implementer: añadir el stage contractual `llm_normalization` sin llamadas reales al modelo, versionar schema/prompt y fijar reglas de gating/failure en el `ParseJob`
-- Preparar fixtures de bloques ensamblados con ruido realista: single question noisy, answer contamination y mixed-question candidate
-- Después de eso, evaluar con muestras reales si hace falta una v2 con rescue multi-question separado del contrato principal
+- Implementar el adapter/proveedor real detrás de `llm_normalization` (probablemente OpenRouter) respetando el schema/prompt/gating ya fijados
+- Añadir validación estricta del JSON devuelto por proveedor y persistencia del artifact de request/response redactado
+- Medir con muestras reales si el gating actual necesita endurecerse o si hace falta una ruta v2 separada para rescates multi-question
