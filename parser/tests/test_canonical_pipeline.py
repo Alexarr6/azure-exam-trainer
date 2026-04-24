@@ -1,0 +1,91 @@
+from parser_contracts import CanonicalBlock, CanonicalDocument, CanonicalPage, ExtractorDescriptor
+from parser_extractor import LegacyPyMuPDFTextAdapter
+from parser_normalizer import normalize_canonical_document
+
+
+def test_normalize_canonical_document_segments_and_assembles_question() -> None:
+    document = CanonicalDocument(
+        source_name="sample.pdf",
+        extractor=LegacyPyMuPDFTextAdapter.descriptor,
+        pages=[
+            CanonicalPage(
+                page_number=1,
+                blocks=[
+                    _block(1, 0, "Question 7 What should you configure first?"),
+                    _block(1, 1, "A. Azure Policy"),
+                    _block(1, 2, "B. Resource Group"),
+                    _block(1, 3, "Answer: B"),
+                    _block(1, 4, "Explanation: Resource groups provide the logical container."),
+                ],
+            )
+        ],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert parsed.metrics.question_count == 1
+    assert parsed.questions[0].question_text == "What should you configure first?"
+    assert [option.label for option in parsed.questions[0].options] == ["A", "B"]
+    assert parsed.questions[0].options[1].is_correct is True
+    assert parsed.questions[0].final_answer == "B"
+
+
+def test_normalize_canonical_document_groups_wrapped_option_lines_and_filters_chrome() -> None:
+    document = CanonicalDocument(
+        source_name="sample.pdf",
+        extractor=ExtractorDescriptor(name="azure_document_intelligence", version="0.1.0"),
+        pages=[
+            CanonicalPage(
+                page_number=1,
+                blocks=[
+                    _block(1, 0, "Community vote distribution A (100%)", role="footer"),
+                    _block(1, 1, "1. You need to choose a storage option."),
+                    _block(1, 2, "A. Azure Blob"),
+                    _block(1, 3, "Storage"),
+                    _block(1, 4, "B. Azure Virtual Machines"),
+                    _block(1, 5, "Answer: A"),
+                ],
+            )
+        ],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert parsed.metrics.question_count == 1
+    assert parsed.questions[0].options[0].text == "Azure Blob Storage"
+    assert parsed.questions[0].question_text == "You need to choose a storage option."
+    assert all("Community vote distribution" not in warning for warning in parsed.metrics.warnings)
+
+
+def test_normalize_canonical_document_warns_for_unmatched_blocks_before_question() -> None:
+    document = CanonicalDocument(
+        source_name="sample.pdf",
+        extractor=LegacyPyMuPDFTextAdapter.descriptor,
+        pages=[
+            CanonicalPage(
+                page_number=1,
+                blocks=[_block(1, 0, "Preface text"), _block(1, 1, "1. Actual question")],
+            )
+        ],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert parsed.metrics.warnings[0].startswith(
+        "Page 1: ignored block before first question marker"
+    )
+
+
+def _block(
+    page_number: int, reading_order: int, text: str, *, role: str = "body"
+) -> CanonicalBlock:
+    descriptor = LegacyPyMuPDFTextAdapter.descriptor
+    return CanonicalBlock(
+        block_id=f"p{page_number}-b{reading_order}",
+        page_number=page_number,
+        reading_order=reading_order,
+        text=text,
+        role=role,
+        source_extractor_name=descriptor.name,
+        source_extractor_version=descriptor.version,
+    )
