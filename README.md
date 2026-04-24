@@ -28,23 +28,38 @@ cp .env.example .env
 pnpm install
 export PATH="$HOME/.local/bin:$PATH"
 uv python install 3.12
-uv --directory parser sync --python 3.12
+make parser-sync
 export DATABASE_URL="file:../var/db/app.db"
 pnpm db:generate
 pnpm db:migrate --name init
-pnpm dev
+make app-dev
 ```
 
 Open `http://localhost:3000` and upload a local PDF with embedded text.
+
+## Parser CLI from repo root
+The parser no longer needs manual `PYTHONPATH` exports or brittle `parser/parser/...` paths.
+Run it from the repo root:
+
+```bash
+make parser-run PDF=/absolute/or/relative/path/to/file.pdf
+make parser-run PDF=var/test-pdfs/foo.pdf EXTRACTOR=azure_document_intelligence
+make parser-run-legacy PDF=/tmp/sample.pdf
+make parser-run-azure PDF=/tmp/sample.pdf
+```
+
+Notes:
+- `make parser-run ...` works even if you launched your shell from another user/session, as long as you `cd` into this repo first.
+- The command uses `uv --directory parser run python run_cli.py ...` under the hood, so the parser bootstraps its own workspace import paths instead of requiring manual env setup.
+- If `var/test-pdfs/*` is owned by another user on your machine, prefer passing a readable absolute path outside the repo (for example `/tmp/foo.pdf`).
 
 ## Verification
 ```bash
 pnpm lint
 pnpm typecheck
 pnpm test
-uv --directory parser run pytest
-uv --directory parser run ruff check .
-uv --directory parser run ruff format --check .
+make parser-test
+make parser-lint
 uv --directory parser run pre-commit run --all-files
 ```
 

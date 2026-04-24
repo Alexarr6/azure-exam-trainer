@@ -1,24 +1,23 @@
 - State: DONE
-- Current phase: Implemented real OpenRouter-backed `llm_normalization` via Pydantic Settings
-- Last update: 2026-04-24 17:59 UTC
+- Current phase: Clean parser execution UX from repo root via Makefile + bootstrap runner
+- Last update: 2026-04-24 18:29 UTC
 
 ## Progress log
-- [x] Added central typed `ParserSettings` with **Pydantic Settings**, repo-root `.env` loading, redacted debug metadata, and shared OpenRouter/Azure DI config
-- [x] Migrated extractor selection and CLI boot to consume settings-derived runtime config instead of ad-hoc env reads
-- [x] Implemented real OpenRouter provider behind the existing `llm_normalization` seam with bounded retries and strict schema validation against `2026-04-24.v1`
-- [x] Kept deterministic fallback intact when provider is disabled or fails validation/transport/runtime checks
-- [x] Persisted redacted OpenRouter request/response/failure artifacts under the parse-job directory and indexed them in `ParseJob`
-- [x] Added/updated tests for settings, fail-fast config validation, provider success/retry/failure paths, redacted artifact persistence, and settings-backed Azure extractor config
-- [x] Updated `.env.example`, data-contract docs, TypeScript contract mirrors, and parser workspace dependency config
+- [x] Added `parser/bootstrap.py` to auto-discover Polylith `*/src` directories and inject them into `sys.path` without manual `PYTHONPATH`
+- [x] Added `parser/run_cli.py` as a stable parser entrypoint usable from repo root through `uv --directory parser run python parser/run_cli.py ...`
+- [x] Added root `Makefile` with `help`, `parser-preflight`, `parser-sync`, `parser-run`, `parser-run-azure`, `parser-run-legacy`, `parser-test`, `parser-lint`, and `app-dev`
+- [x] Added bootstrap coverage in `parser/tests/test_bootstrap.py`
+- [x] Updated `README.md` with the short operational flow and repo-root parser commands
+- [x] Re-verified parser/test/lint flow through the new entrypoints and make targets
 
 ## Blockers
 - No code blocker remains for this slice
-- True end-to-end live OpenRouter/Azure DI validation still requires the user’s real `.env` credentials and sample documents outside git
+- `var/test-pdfs/az_104.pdf` is still unreadable from this session because of file permissions/ownership outside this change
 
 ## Pending approvals
-- Ninguna para este pass; quedó listo para probarse con credenciales reales del usuario
+- Ninguna para este pass
 
 ## Next steps
-- Probar un parse job real con `.env` poblado (`OPENROUTER_API_KEY` + Azure DI creds) y revisar artifacts/resultados sobre PDFs reales
-- Ajustar gating/conservative review flags con muestras reales si el provider rescata demasiado poco o demasiado
-- Si la calibración sale bien, decidir si conviene habilitar `PARSER_LLM_NORMALIZATION_ENABLED=true` por entorno de staging/demo
+- Probar `make parser-run PDF=/ruta/al/pdf.pdf EXTRACTOR=azure_document_intelligence` con un PDF real legible por el usuario
+- Si sigue habiendo PDFs root-owned o de otro usuario, normalizar una carpeta de samples legible para evitar falsos fallos de permisos
+- Mantener los siguientes passes acotados al pipeline/parser, sin reabrir scope de frontend
