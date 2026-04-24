@@ -1,3 +1,36 @@
 from parser_contracts.models import ParseMetrics, ParsedDocument, ParsedOption, ParsedQuestion
+from parser_contracts.reboot import (
+    LEGACY_PARSER_BASELINE,
+    CanonicalBlock,
+    CanonicalBoundingBox,
+    CanonicalDocument,
+    CanonicalPage,
+    CanonicalTextSpan,
+    ExtractResult,
+    ExtractorAdapter,
+    ExtractorCapabilities,
+    ExtractorDescriptor,
+    ParseArtifact,
+    ParseJob,
+    ParseWarning,
+)
 
-__all__ = ["ParseMetrics", "ParsedDocument", "ParsedOption", "ParsedQuestion"]
+__all__ = [
+    "CanonicalBlock",
+    "CanonicalBoundingBox",
+    "CanonicalDocument",
+    "CanonicalPage",
+    "CanonicalTextSpan",
+    "ExtractResult",
+    "ExtractorAdapter",
+    "ExtractorCapabilities",
+    "ExtractorDescriptor",
+    "LEGACY_PARSER_BASELINE",
+    "ParseArtifact",
+    "ParseJob",
+    "ParseMetrics",
+    "ParseWarning",
+    "ParsedDocument",
+    "ParsedOption",
+    "ParsedQuestion",
+]

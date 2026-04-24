@@ -36,3 +36,19 @@ export const parseDocumentPayloadSchema = z.object({
 
 export type NormalizedQuestion = z.infer<typeof normalizedQuestionSchema>;
 export type ParseDocumentPayload = z.infer<typeof parseDocumentPayloadSchema>;
+
+export {
+  LEGACY_PARSER_BASELINE,
+  artifactMetadataSchema,
+  canonicalBlockSchema,
+  canonicalDocumentSchema,
+  canonicalPageSchema,
+  extractorDescriptorSchema,
+  parseJobSchema,
+  parseJobStatusSchema,
+  type CanonicalDocument,
+  type ExtractorAdapter,
+  type ExtractorDescriptor,
+  type ParseArtifactMetadata,
+  type ParseJob,
+} from '@/lib/parser-backbone';
