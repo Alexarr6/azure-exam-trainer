@@ -1,27 +1,30 @@
 - State: DONE
-- Current phase: Fix canonical question-marker detection for real Azure DI output
-- Last update: 2026-04-24 18:56 UTC
+- Current phase: Fix Azure Document Intelligence async polling so raw artifacts persist final succeeded payload
+- Last update: 2026-04-24 19:15 UTC
 
 ## Progress log
-- [x] Located the regression in `parser_normalizer/canonical_pipeline.py`: valid question labels like `Question #3` and `Question #1 Topic 1` were rejected by `QUESTION_START_RE`
-- [x] Confirmed a second contributing bug: `_is_page_chrome()` dropped all `header`/`footer` blocks, including real question labels emitted as `header` by `azure_document_intelligence`
-- [x] Expanded question-start detection to support real-world formats required in this pass: `Question #1`, `Question #1 Topic 1`, `Question 1`, `Q1`, `Topic 1 Question #7`
-- [x] Preserved valid header/footer question labels during segmentation so following stem/option blocks are attached to the candidate instead of warned as ignored
-- [x] Added targeted canonical pipeline tests covering these marker shapes and the “content immediately after valid label” regression
+- [x] Confirmed the Azure DI adapter bug is in the real HTTP client path: it only performed a single poll after `operation-location`, so real runs could persist a `status: running` payload as `azure_document_intelligence.raw.json`
+- [x] Updated `HttpAzureDocumentIntelligenceClient` to read the initial response body, follow `operation-location`, and continue polling until `status = succeeded`
+- [x] Added explicit handling for `failed`, timeout exhaustion, and unexpected statuses with traceable error messages
+- [x] Kept the downstream pipeline intact: adapter persistence still writes whatever `analyze_document()` returns, which is now the final useful payload for mapping
+- [x] Added focused adapter/client tests covering running→succeeded, failed operation, and poll timeout
+- [x] Ran `parser/.venv/bin/ruff check` successfully on the changed extractor and test files
 
 ## Blockers
-- Runtime verification is partially blocked in this session environment:
+- Full pytest execution is still blocked in this session environment:
   - `uv` is not available on `PATH`
   - system Python is 3.11, while the parser env/site-packages were built for Python 3.12
-  - the checked-in `.venv` entrypoints point to `/home/pi/...` and are not directly runnable here
-- Because of that, I could not complete repo-native `pytest` / `ruff` execution from this session despite preparing the focused test coverage
+  - the checked-in `.venv` Python entrypoints point to `/home/pi/...` and are not directly runnable here
+- Because of that, I could not run repo-native `pytest` end to end from this shell
 
 ## Pending approvals
 - Ninguna para este pass
 
 ## Next steps
-- Ejecutar en un entorno con Python 3.12 + `uv` funcional:
-  - `uv --directory parser run pytest tests/test_canonical_pipeline.py`
+- En un entorno con Python 3.12 + `uv` funcional, ejecutar:
+  - `uv --directory parser run pytest tests/test_azure_document_intelligence_adapter.py`
   - `uv --directory parser run pytest`
   - `uv --directory parser run ruff check .`
-- Hacer smoke del parse real que fallaba para confirmar que ya aparecen candidates y que el LLM deja de quedar en `skipped`
+- Repetir el parse real que fallaba y validar que:
+  - `azure_document_intelligence.raw.json` ya contiene `status: succeeded` + `analyzeResult`
+  - `canonical_document.json` deja de salir con `pages: []`

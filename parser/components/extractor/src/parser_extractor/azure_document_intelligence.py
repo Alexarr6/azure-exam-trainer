@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,10 +60,20 @@ class AzureDocumentIntelligenceClient(Protocol):
 
 
 class HttpAzureDocumentIntelligenceClient:
-    def __init__(self, *, endpoint: str, api_key: str, timeout_seconds: int = 60) -> None:
+    def __init__(
+        self,
+        *,
+        endpoint: str,
+        api_key: str,
+        timeout_seconds: int = 60,
+        poll_interval_seconds: float = 1.0,
+        max_poll_attempts: int = 60,
+    ) -> None:
         self.endpoint = endpoint.rstrip("/")
         self.api_key = api_key
         self.timeout_seconds = timeout_seconds
+        self.poll_interval_seconds = poll_interval_seconds
+        self.max_poll_attempts = max_poll_attempts
 
     def analyze_document(
         self, *, file_path: str, model_id: str, api_version: str
@@ -85,7 +96,10 @@ class HttpAzureDocumentIntelligenceClient:
         )
         try:
             with request.urlopen(req, timeout=self.timeout_seconds) as response:
-                operation_location = response.headers.get("operation-location")
+                operation_location = response.headers.get("operation-location") or response.headers.get(
+                    "Operation-Location"
+                )
+                initial_payload = self._load_json_response(response)
         except error.HTTPError as exc:  # pragma: no cover - exercised indirectly via adapter errors
             detail = exc.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Azure DI analyze request failed: {exc.code} {detail}") from exc
@@ -93,6 +107,35 @@ class HttpAzureDocumentIntelligenceClient:
         if not operation_location:
             raise RuntimeError("Azure DI analyze request did not return operation-location header")
 
+        initial_status = self._normalize_status(initial_payload)
+        if initial_status == "succeeded":
+            return initial_payload
+        if initial_status == "failed":
+            raise RuntimeError(self._format_failed_operation_message(initial_payload))
+        if initial_status not in {None, "notstarted", "running"}:
+            raise RuntimeError(
+                f"Azure DI analyze request returned unexpected initial status: {initial_status}"
+            )
+
+        last_payload = initial_payload or {"status": "running", "operationLocation": operation_location}
+        for attempt in range(1, self.max_poll_attempts + 1):
+            if attempt > 1:
+                time.sleep(self.poll_interval_seconds)
+            last_payload = self._poll_operation(operation_location)
+            status = self._normalize_status(last_payload)
+            if status == "succeeded":
+                return last_payload
+            if status == "failed":
+                raise RuntimeError(self._format_failed_operation_message(last_payload))
+            if status not in {None, "notstarted", "running"}:
+                raise RuntimeError(f"Azure DI poll returned unexpected status: {status}")
+
+        raise RuntimeError(
+            "Azure DI poll timed out before reaching succeeded status "
+            f"after {self.max_poll_attempts} attempts; last_status={self._normalize_status(last_payload) or 'unknown'}"
+        )
+
+    def _poll_operation(self, operation_location: str) -> dict[str, Any]:
         poll_req = request.Request(
             operation_location,
             method="GET",
@@ -100,10 +143,36 @@ class HttpAzureDocumentIntelligenceClient:
         )
         try:
             with request.urlopen(poll_req, timeout=self.timeout_seconds) as response:
-                return json.loads(response.read().decode("utf-8"))
+                return self._load_json_response(response)
         except error.HTTPError as exc:  # pragma: no cover - exercised indirectly via adapter errors
             detail = exc.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Azure DI poll request failed: {exc.code} {detail}") from exc
+
+    @staticmethod
+    def _load_json_response(response: Any) -> dict[str, Any]:
+        raw_body = response.read().decode("utf-8").strip()
+        if not raw_body:
+            return {}
+        payload = json.loads(raw_body)
+        if not isinstance(payload, dict):
+            raise RuntimeError("Azure DI response payload must be a JSON object")
+        return payload
+
+    @staticmethod
+    def _normalize_status(payload: dict[str, Any]) -> str | None:
+        status = payload.get("status")
+        if status is None:
+            return None
+        return str(status).strip().lower()
+
+    @staticmethod
+    def _format_failed_operation_message(payload: dict[str, Any]) -> str:
+        error_payload = payload.get("error") or {}
+        code = error_payload.get("code")
+        message = error_payload.get("message")
+        detail = ": ".join(str(part) for part in [code, message] if part)
+        suffix = f" ({detail})" if detail else ""
+        return f"Azure DI operation failed{suffix}"
 
 
 @dataclass(slots=True)
