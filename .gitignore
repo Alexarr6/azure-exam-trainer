@@ -11,8 +11,11 @@ var/uploads/*
 !var/uploads/.gitkeep
 var/parser/*
 !var/parser/.gitkeep
+var/test-pdfs/*
+!var/test-pdfs/.gitkeep
 var/db/
 prisma/var/
+parser/var/
 parser/.venv/
 parser/.python-version
 __pycache__/

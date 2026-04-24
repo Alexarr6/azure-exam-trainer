@@ -1,0 +1,54 @@
+SHELL := /bin/sh
+.DEFAULT_GOAL := help
+
+UV ?= /home/node/.local/bin/uv
+PNPM ?= pnpm
+PYTHON ?= python
+PARSER_RUNNER := run_cli.py
+PARSER_EXTRACTOR ?= legacy_pymupdf_text
+EXTRACTOR ?= $(PARSER_EXTRACTOR)
+PDF ?=
+
+.PHONY: help parser-preflight parser-sync parser-run parser-run-azure parser-run-legacy parser-test parser-lint app-dev
+
+help:
+	@printf '%s\n' \
+	  'Available targets:' \
+	  '  make parser-preflight              # verify uv/pnpm and parser workspace basics' \
+	  '  make parser-sync                   # sync parser virtualenv with uv' \
+	  '  make parser-run PDF=... [EXTRACTOR=legacy_pymupdf_text|azure_document_intelligence]' \
+	  '  make parser-run-azure PDF=...      # shortcut for Azure DI extractor' \
+	  '  make parser-run-legacy PDF=...     # shortcut for legacy PyMuPDF extractor' \
+	  '  make parser-test                   # parser pytest suite' \
+	  '  make parser-lint                   # parser ruff checks + format check' \
+	  '  make app-dev                       # Next.js dev server'
+
+parser-preflight:
+	@test -x "$(UV)" || { echo "uv not found at $(UV)" >&2; exit 1; }
+	@command -v $(PNPM) >/dev/null 2>&1 || { echo "pnpm not found in PATH" >&2; exit 1; }
+	@test -f parser/pyproject.toml || { echo 'parser/pyproject.toml missing' >&2; exit 1; }
+	@test -f parser/$(PARSER_RUNNER) || { echo 'parser/$(PARSER_RUNNER) missing' >&2; exit 1; }
+
+parser-sync: parser-preflight
+	$(UV) --directory parser sync
+
+parser-run: parser-preflight
+	@test -n "$(PDF)" || { echo "Usage: make parser-run PDF=path/to/file.pdf [EXTRACTOR=...]" >&2; exit 2; }
+	@test -f "$(PDF)" || { echo "PDF not found: $(PDF)" >&2; exit 2; }
+	$(UV) --directory parser run $(PYTHON) $(PARSER_RUNNER) "$(abspath $(PDF))" --extractor="$(EXTRACTOR)"
+
+parser-run-azure:
+	@$(MAKE) parser-run PDF="$(PDF)" EXTRACTOR=azure_document_intelligence
+
+parser-run-legacy:
+	@$(MAKE) parser-run PDF="$(PDF)" EXTRACTOR=legacy_pymupdf_text
+
+parser-test: parser-sync
+	PARSER_LLM_NORMALIZATION_ENABLED=false OPENROUTER_MODEL=openai/gpt-4.1-mini $(UV) --directory parser run pytest
+
+parser-lint: parser-sync
+	$(UV) --directory parser run ruff check . --config pyproject.toml
+	$(UV) --directory parser run ruff format --check . --config pyproject.toml
+
+app-dev: parser-preflight
+	$(PNPM) dev
