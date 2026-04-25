@@ -1,149 +1,160 @@
-# COMPONENT_MAP.md — MVP UI component inventory
+# COMPONENT_MAP.md — Minimal quiz/review component inventory
 
-No external UI framework for this slice. Use React components plus global CSS/design tokens.
+No external UI framework. Keep React components small, accessible, and tokenized with global CSS.
 
-## Shared layout
+## Existing shared components to keep
 
 ### `AppShell`
-- Used by: `app/layout.tsx`
-- Responsibilities: app header, top nav, main container.
-- States: active nav, normal nav, focus/hover.
-- Rules:
-  - Use semantic `header`, `nav`, `main`.
-  - Keep nav stable: `Documents`, `Practice`.
+- Shared header/nav for `Documents` and `Practice`.
+- Keep active nav accessible.
 
 ### `PageHeader`
-- Used by: all routes.
-- Props: `title`, `description`, optional `eyebrow`, optional `actions`, optional `meta`.
-- States: default, with actions, compact.
+- Use on all routes.
+- On document detail, keep compact: title, metadata, and question count.
 
 ### `SectionCard`
-- Used by: dashboards, forms, panels.
-- Variants: `default`, `subtle`, `warning`, `error`, `success`.
-- Rules: do not nest heavy shadows; use border for nested cards.
+- Use sparingly.
+- Avoid stacking many cards on `/documents/[id]`.
+- Parser warnings should usually be inside a collapsed disclosure, not a large card.
 
-## Status and feedback
-
-### `StatusBadge`
-- Data: `Document.status`, `Question.reviewStatus`, derived states.
-- Variants:
-  - `neutral`: uploaded/custom
-  - `success`: parsed/approved/practice_ready
-  - `warning`: needs_review
-  - `error`: parse_failed
-  - `info`: metadata/info
-- States: default, compact.
-- Accessibility: label text required; color is supplemental.
-
-### `ConfidenceBadge`
-- Data: `Question.parseConfidence`.
-- Variants:
-  - high: `>= 0.8`, label `High confidence`
-  - medium: `0.6–0.79`, label `Review recommended`
-  - low: `< 0.6`, label `Low confidence`
-- Shows numeric percent/decimal plus label.
-
-### `WarningChip`
-- Data: derived warnings.
-- Variants: `warning`, `error`, `info`.
-- Examples: `Missing answer`, `Missing references`, `Low confidence`.
+### `StatusBadge` / `WarningChip`
+- Keep for compact metadata.
+- Use fewer chips: only show chips that help the learner choose what to answer/review.
 
 ### `Callout`
-- Variants: `info`, `success`, `warning`, `error`.
-- Props: `title`, `children`, optional `actions`.
-- Used for: upload success/error, document notes, readiness warnings.
-- Dynamic client-side error callouts may use `role="alert"`.
+- Keep for upload errors, parse failed documents, and true empty/error states.
+- Do not use warning callouts as the main visual pattern on document detail.
 
 ### `EmptyState`
-- Props: `title`, `body`, optional `action`.
-- Used for: no documents, no questions, no practice-ready docs.
-- Rule: every empty state must tell the user what to do next.
-
-## Data display
-
-### `MetricCard`
-- Props: `label`, `value`, optional `hint`, optional `variant`.
-- Used on `/` and document/practice readiness panels.
-- States: neutral, good, warning, error.
+- Keep for no documents, no questions, no filtered results.
 
 ### `DocumentCard`
-- Data: `Document` with question counts.
-- Shows: title, fileName, examCode, status, detectedCount, lowConfidenceCount, updatedAt, CTA.
-- States: normal, needs review, parse failed, focus/hover.
-- Rule: entire card may link to detail, but nested CTA must not create invalid interactive nesting. Prefer one card link or separate button-style link.
+- Prioritize title, status, question count, updated date, and `Review questions`.
+- Low-confidence/review metadata should be secondary.
 
-### `DocumentSummary`
+## Components to replace or split
+
+### Current `QuestionCard`
+The existing implementation reveals correct answer, final answer, explanation, and references immediately. That is no longer the desired document-detail behavior.
+
+Keep it only if useful for `/practice` preview, or refactor it into display-only preview plus interactive review components.
+
+## New primary component
+
+### `QuestionReviewList` (client component)
 - Used by: `/documents/[id]`.
-- Shows: title, file name, exam code, status, page count, detected count, low confidence, parser version, updated date, practice link.
+- Props: `questions`.
+- Owns local answer state and active filter.
+- No DB writes.
+- Derived state:
+  - `answeredCount`
+  - `correctCount`
+  - `incorrectCount`
+  - `unansweredQuestions`
+  - `incorrectQuestions`
+  - `needsReviewQuestions`
+- Renders:
+  - `QuestionProgressBar`
+  - `QuestionFilterBar`
+  - `QuestionReviewCard[]`
+  - filtered empty state
 
-### `QualityPanel`
-- Used by: `/documents/[id]`, `/practice`.
-- Shows derived readiness metrics and document notes.
-- States: ready, review recommended, blocked/parse failed.
+### `QuestionProgressBar`
+- Compact row, not a metric-card grid.
+- Shows:
+  - `{answered}/{total} answered`
+  - `{correct}/{answered} correct` once at least one answer exists
+  - `Reset answers` button
+- Reset clears local answer state and collapses details if details state is stored globally.
 
 ### `QuestionFilterBar`
-- Used by: `/documents/[id]` if implemented in-slice.
-- Filter options: all, needs review, low confidence, missing answer, missing references.
-- State: selected filter.
-- Accessibility: buttons with `aria-pressed` or links with `aria-current`.
+- Options:
+  - `All`
+  - `Unanswered`
+  - `Incorrect`
+  - `Needs review`
+- Implementation: buttons with `aria-pressed`, or links with `aria-current` if URL-backed. Local state buttons are enough.
+- Mobile: horizontal scroll or wrapping pills.
 
-### `QuestionCard`
-- Data: `Question` + options.
-- Shows:
-  - metadata row (`Q#`, page, confidence, review status, warnings)
-  - readable question stem
-  - `OptionList`
-  - answer/explanation/references panels
-- States: normal, needs review, low confidence, missing data.
-- Rule: long question text should be readable; do not compress into tiny cards.
+### `QuestionReviewCard`
+- Client component.
+- Props: `question`, `selectedOptionId`, `onSelect(optionId)`.
+- Optional internal state: `detailsOpen`.
 
-### `OptionList`
-- Data: `Option[]`.
-- Variants: `review` and `preview`.
-- Shows correct answer marker in review variant.
-- Empty state: `Options missing — review before practice`.
-- Accessibility: use list semantics.
+#### Pre-answer render
+- Metadata row:
+  - `Q{sourceOrdinal}`
+  - optional `Page {sourcePage}`
+  - optional topic
+  - at most one/two subtle warning chips (`Needs review`, `Low confidence`, `Missing parser data`)
+- Question stem with readable line-height.
+- `AnswerOptionList` in neutral state.
+- No correct marker.
+- No answer/explanation/reference panels.
 
-## Forms and controls
+#### Post-answer render
+- `AnswerOptionList` shows:
+  - selected correct option: success + `Correct`
+  - selected incorrect option: error + `Your answer`
+  - actual correct option: success + `Correct answer`
+- Result text with `aria-live="polite"`:
+  - `Correct.`
+  - `Incorrect. Correct answer: {label}.`
+  - `Correct answer missing in parser output.`
+- `QuestionDetailsDisclosure` available below options.
 
-### `UploadForm` / `IngestPanel`
-- Existing component to redesign, still client-side.
-- Fields: `examCode`, `file`.
-- States:
-  - idle
-  - pending (submit disabled)
-  - success (document link)
-  - error (retry + readable message)
-- Rule: do not allow duplicate submit while pending.
+#### Missing/broken data
+- If no options: render subtle warning and details disclosure immediately.
+- If no correct option: allow answer, then show missing-correct warning; do not fake correctness.
 
-### `DocumentSelector`
-- Used by: `/practice`.
-- Data: documents.
-- Control: labeled native `select` plus submit button is enough.
-- States: empty, selected, focus, disabled when no docs.
+### `AnswerOptionList`
+- Props: `options`, `selectedOptionId`, `correctOptionId`, `answered`, `onSelect`.
+- Use buttons or a fieldset/radio structure.
+- Required states:
+  - neutral
+  - hover/focus
+  - selected-correct
+  - selected-incorrect
+  - correct-after-incorrect
+  - disabled/locked or answered
+- Accessibility:
+  - keyboard activatable
+  - visible focus
+  - labels not color-only
 
-### `Button` / link-button styles
-- Variants: `primary`, `secondary`, `ghost`, `danger` (danger likely unused).
-- States: default, hover, active, focus, disabled, loading where applicable.
-- Rule: links navigate; buttons mutate/submit. Do not use buttons for navigation unless necessary.
+### `QuestionDetailsDisclosure`
+- Render after answering, or immediately for no-option broken questions.
+- Native `<details>`/`<summary>` is acceptable.
+- Closed by default.
+- Sections:
+  - `Explanation`
+  - `References`
+- Fallback copy:
+  - `Explanation missing`
+  - `References missing`
 
-## Derived helper functions recommended
+### `DocumentParserNotesDisclosure`
+- Used on `/documents/[id]` when `document.notes` exists.
+- Closed by default unless `status === parse_failed`.
+- Summary: `Parser notes`.
+- Replaces prominent document warning cards for non-fatal warnings.
 
-Place small pure helpers near UI components or in a UI utility module if desired:
-- `getDocumentStatusVariant(status)`
-- `getConfidenceBand(parseConfidence)`
-- `getQuestionWarnings(question)`
-- `isQuestionReviewNeeded(question)`
-- `formatDate(date)`
+## Helper functions recommended
 
-These helpers are UI-only and should not change parser/business logic.
+UI-only helpers; do not change parser/business logic:
+- `getCorrectOption(question)`
+- `isSelectedCorrect(question, selectedOptionId)`
+- `getQuestionReviewChips(question)`
+- `getQuestionFilterState(question, selectedOptionId)`
+- `formatQuestionResult(question, selectedOptionId)`
 
 ## Explicit non-components for this slice
 
 Do not build:
 - Modal system
 - Toast system
-- Data table framework
-- Complex charting
-- Full practice engine components
-- Sidebar/navigation drawer
+- Charting
+- Full exam simulator
+- Persistent attempt history
+- New route/sidebar
+- External UI library

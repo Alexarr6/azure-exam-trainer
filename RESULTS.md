@@ -1,5 +1,85 @@
 # RESULTS.md
 
+## Frontend React/Next quiz/review refinement implementation — 2026-04-25
+
+### Resumen de entrega
+Se implementó la refinación minimalista para `/documents/[id]`: la página ya no muestra un dashboard de calidad, sino una experiencia de estudio interactiva donde se responde primero y se inspeccionan explicación/referencias después.
+
+### Cambios realizados
+- `app/documents/[id]/page.tsx`
+  - elimina métricas/cajitas de calidad de la vista de documento.
+  - la cabecera muestra principalmente `{n} questions`, estado, exam code y fecha.
+  - parser notes no fatales pasan a un disclosure colapsado.
+  - mantiene error callout solo para `parse_failed`.
+- `components/question-review.tsx`
+  - nuevo client island con estado local de respuestas.
+  - opciones neutrales antes de responder, sin marcar la correcta.
+  - al responder: verde para correcta, rojo para elegida incorrecta y verde para respuesta correcta.
+  - explicación/referencias en disclosure post-respuesta.
+  - soporte para opciones faltantes y respuesta correcta ausente.
+  - progreso local, filtros `All/Unanswered/Correct/Incorrect/Needs review` y reset local.
+- `app/globals.css`
+  - estilos tokenizados para opciones, estados de respuesta, progreso, filtros, disclosures y warnings sutiles.
+- `STATUS.md`, `RESULTS.md`, `logs/iterations/003.md`
+  - actualizados con alcance y evidencias.
+
+### Verificación ejecutada
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm typecheck` ✅
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm test` ✅
+  - 3 test files passed
+  - 7 tests passed
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm build` ✅
+  - build completo, exit code 0
+  - Next sigue reportando durante lint interno el warning conocido de `eslint-plugin-react-hooks` faltante
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm lint` ⚠️
+  - bloqueado por dependencia preexistente faltante: `eslint-plugin-react-hooks` referenciada por `eslint-config-next/core-web-vitals`
+
+### Restricciones respetadas
+- No se tocó `.env`, parser/provider config, DB local ni `var/debug/`.
+- No se añadió framework externo.
+- `/practice` no se modificó y conserva el comportamiento previo sin escritura DB en GET.
+
+---
+
+## Frontend architect quiz/review refinement — 2026-04-25
+
+### Resumen de entrega
+Se refinó el handoff de UI según el feedback de Alex tras probar `a8d479b feat: add professional review UI`. La nueva dirección reduce ruido visual y convierte la vista de documento en una experiencia de estudio: responder primero, ver explicación/referencias después.
+
+### Cambios realizados
+- `UI_SPEC.md`
+  - replanteado hacia una UI minimalista centrada en responder preguntas.
+  - document detail pasa a resumirse principalmente por `{n} questions`, progreso local y filtros.
+  - warnings/calidad pasan a chips mínimos y `Parser notes` colapsado.
+  - define `QuestionReviewCard`: opciones neutrales antes de responder; tras selección, verde si acierta, rojo en la elegida y verde en la correcta si falla.
+  - explicación y referencias quedan ocultas en disclosure y solo aparecen tras responder.
+- `COMPONENT_MAP.md`
+  - añade handoff para `QuestionReviewList`, `QuestionProgressBar`, `QuestionFilterBar`, `QuestionReviewCard`, `AnswerOptionList`, `QuestionDetailsDisclosure` y `DocumentParserNotesDisclosure`.
+- `DESIGN_TOKENS.md`
+  - ajusta tokens/uso visual para estados de respuesta y avisos menos prominentes.
+- `STATUS.md`, `logs/iterations/003.md`
+  - actualizados con estado, handoff y verificación.
+
+### Recomendaciones incluidas
+- Progreso `answered/total` y score tras responder.
+- Filtros `All`, `Unanswered`, `Incorrect`, `Needs review`.
+- Reset local sin tocar DB.
+- Parser warnings colapsados.
+- Chips mínimos para señales útiles, no quality cards grandes.
+
+### Verificación ejecutada
+- `git diff --check` ✅
+
+### Restricciones respetadas
+- No se implementó código productivo.
+- No se tocó `.env`, parser/provider config, DB, secretos ni `var/debug/`.
+- No se añadió framework externo.
+
+### Siguiente paso exacto
+Lanzar `frontend.react-next` para implementar la spec refinada, principalmente en `/documents/[id]` con un client island de estado local para respuestas.
+
+---
+
 ## Frontend React/Next UI implementation — 2026-04-25
 
 ### Resumen de entrega

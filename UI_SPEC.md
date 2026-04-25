@@ -1,439 +1,217 @@
-# UI_SPEC.md — MVP-professional UI handoff
+# UI_SPEC.md — Minimal quiz/review UI handoff
 
 ## 1. Product framing
 
 ### Primary user
-A learner preparing for Azure certification exams from their own PDF study/exam material.
+A learner preparing for Azure certification exams from parsed PDF material.
 
-### Jobs to be done
-1. Upload a PDF and understand whether parsing succeeded.
-2. Review parsed questions quickly, especially low-confidence or incomplete items.
-3. Decide whether a document is ready enough for practice.
-4. Start from a credible practice hub without pretending the full exam engine exists yet.
+### Current correction from Alex feedback
+The last UI is too noisy: too many quality cards, warning boxes, and visible answer/explanation/reference panels. The next pass should feel like a study/review tool, not a parser audit screen.
 
 ### Design principle
-Make parser quality visible. The UI should feel like a small product, not a raw debug harness, but it must stay honest about incomplete data.
+**Answer first, inspect later.** The document detail page should center on doing questions. Parser quality remains available, but mostly compressed into small chips, filters, and collapsible warnings.
 
-## 2. Information architecture and navigation
+## 2. Information architecture
 
-### Global shell
-Use one app-level shell across all routes.
+Keep the existing shell and routes:
+- `/` — document upload/inventory.
+- `/documents/[id]` — focused quiz/review surface for one document.
+- `/practice` — honest practice hub/preview.
 
-Top-level destinations:
-- `Documents` → `/` (upload + inventory)
-- `Practice` → `/practice`
+No sidebar, no new route, no UI framework.
 
-Optional future destination, not required in this slice:
-- `Review` → filtered review queue if/when a dedicated route exists.
+## 3. Route: `/` — Documents dashboard
 
-### Shell structure
-- `header` landmark with product name and nav.
-- Product name links to `/`.
-- Active nav state is visible by text/shape, not color only.
-- `main` landmark contains page content with consistent max width and section spacing.
+Keep the current professional dashboard direction, but reduce warning prominence:
+- Main metrics may remain, but keep them compact.
+- Document cards should prioritize: title, status, question count, updated date, CTA.
+- Low-confidence/review counts can be small secondary chips, not visual alarms.
+- Upload pending/success/error states remain as implemented.
 
-### Route hierarchy
-- `/` is the document dashboard and ingest entry point.
-- `/documents/[id]` is the document review/readiness detail.
-- `/practice` is the training hub/preview.
+Recommended copy:
+- Primary CTA: `Parse PDF`
+- Document CTA: `Review questions`
 
-No sidebar for this MVP. Top nav is enough; sidebar would be fake complexity.
-
-## 3. Shared page structure
-
-Every route should use:
-1. Page header: title, concise description, primary action when relevant.
-2. Status/summary band when data exists.
-3. Main content card/list.
-4. Explicit empty/loading/error/review states.
-
-Use reusable components from `COMPONENT_MAP.md`; avoid scattered inline styles.
-
-## 4. Route: `/` — Documents dashboard and ingest
+## 4. Route: `/documents/[id]` — Focused quiz/review
 
 ### User goal
-Upload a local PDF, see parse result, and jump to review questions.
+Work through parsed questions like a quiz, without seeing the correct answer before choosing.
 
-### Primary action
-`Parse PDF` in the ingest panel.
+### Header hierarchy
+Keep the header calm and minimal:
+1. Back link: `← Documents`
+2. Title + file name/exam code/status.
+3. Primary summary: **`{questions.length} questions`**. This is enough as the main document summary.
+4. Optional compact progress once interaction exists: `{answered}/{total} answered` and `{correct}/{answered} correct`.
 
-### Secondary action
-Open an existing document to review parsed questions.
+Do **not** lead with a large quality/readiness panel. If document-level parser warnings exist, show one collapsed disclosure:
+- Summary: `Parser notes`
+- Closed by default unless `status === parse_failed`.
+- Inside: `document.notes` split into readable lines.
 
-### Layout
-Mobile-first stacked dashboard:
-1. Hero/page header.
-2. Metrics row.
-3. Guided ingest panel.
-4. Recent documents list.
+### Minimal filter/action bar
+A single compact sticky-ish section above questions is enough:
+- Progress text: `{answered} of {total} answered`
+- Filters: `All`, `Unanswered`, `Incorrect`, `Needs review`
+- Button: `Reset answers`
+- Optional small chips: `Low confidence`, `Missing answer`, `Missing refs` only when counts are non-zero.
+
+No big metric cards on this page.
+
+## 5. `QuestionReviewCard` interaction spec
+
+Replace the current always-revealing `QuestionCard` behavior on document detail with an interactive client component: `QuestionReviewCard`.
+
+### Data input
+Use already-loaded server data; no backend/API change required.
+
+Required fields:
+- `question.id`
+- `sourceOrdinal`
+- `sourcePage`
+- `topic` optional
+- `questionText`
+- `options[]` with `label`, `text`, `isCorrect`, `displayOrder`
+- `finalAnswer`
+- `explanation`
+- `referencesRaw` / `references`
+- `parseConfidence`, `needsReview`, `reviewStatus`
+
+### Pre-answer state
+Before the learner selects an option:
+- Show question number and question text.
+- Show all answer options as neutral buttons/radio-style rows.
+- Do **not** indicate which option is correct.
+- Do **not** show final answer, explanation, or references.
+- Keep metadata minimal: `Q{n}`, optional `Page {x}`, optional topic, and at most one subtle `Needs review`/`Low confidence` chip.
+
+Option copy/labels:
+- Each option row starts with `A.`, `B.`, etc.
+- Option row is a real `<button>` or part of a `<fieldset>` radio group.
+- Screen-reader label can be `Choose option A`.
+
+### Selection behavior
+On selecting an option:
+- Lock the selected answer for that question until reset.
+- If selected option is correct:
+  - Selected row becomes success/green.
+  - Text indicator: `Correct`.
+- If selected option is incorrect:
+  - Selected row becomes error/red.
+  - Text indicator: `Your answer` or `Incorrect`.
+  - Correct option row becomes success/green.
+  - Correct row text indicator: `Correct answer`.
+- Do not rely on color only; include text labels and/or icons with accessible text.
+
+### Post-answer details disclosure
+After answering, show a collapsed disclosure below the options:
+- Summary/button text when closed: `Show explanation and references`
+- When open: `Hide explanation and references`
+- Content sections:
+  - `Explanation` — show `question.explanation`; fallback `Explanation missing`.
+  - `References` — show `referencesRaw` or parsed references; fallback `References missing`.
+  - Optional `Detected answer` only if useful for parser debugging, but avoid it by default because the colored option already communicates the answer.
+
+The disclosure should not appear before answering, except for broken questions with no options.
+
+### Missing/broken question behavior
+If `options.length === 0`:
+- Show a subtle warning: `Options missing — this question needs manual review.`
+- Show explanation/references disclosure immediately, because there is nothing to answer.
+
+If there is no correct option in data:
+- Let the learner select, then show a warning state: `Correct answer missing in parser output.`
+- Keep selected option marked as `Your answer`; do not fake correctness.
+- Make details disclosure available.
+
+### Reset behavior
+`Reset answers` clears all local selected answers and collapses details. It does not mutate DB.
+
+### Persistence
+MVP: local component/page state only. Do not add DB persistence or session history in this slice.
+
+## 6. Accessibility requirements for quiz cards
+
+- Prefer semantic buttons inside a labelled question group, or radio inputs if easier.
+- Keyboard users must be able to tab to each option and activate with Enter/Space.
+- Focus ring must remain visible on option rows and disclosure controls.
+- Announce result after selection with `aria-live="polite"`, e.g. `Correct` / `Incorrect. Correct answer is B.`
+- Do not disable option buttons after selection if that prevents focus inspection; instead ignore further clicks or provide a clear `Answered` state. If allowing change is simpler, explicitly label it as changing the answer and recompute state.
+- Touch targets should be at least 44px high.
+
+## 7. Responsive behavior
+
+Mobile:
+- Header stacks.
+- Progress/filter bar wraps or horizontally scrolls as pills.
+- Option rows are full width.
+- Details disclosure is full width below options.
 
 Desktop:
-- Header full width.
-- Metrics in 3–4 columns.
-- Ingest panel above document list, or two-column only if content remains readable. Prefer simple stacked layout for this slice.
-
-### Page header copy
-Title: `Azure Exam PDF Trainer`
-Description: `Parse local study PDFs into reviewable questions, then practice from the cleanest results.`
-
-### Metrics
-Compute from `listDocuments()` result, no backend change required:
-- Total documents: `documents.length`
-- Parsed questions: sum `document.detectedCount` or `questions.length` if included
-- Needs review: sum `document.lowConfidenceCount` plus documents with `status === needs_review`
-- Latest parse: most recent document status/date
-
-If zero documents, show metrics as zero/empty with muted styling.
-
-### Ingest panel
-Replace the generic upload card with a guided workflow:
-- Step line: `Upload → Parse → Review → Practice`
-- Visible labels:
-  - `Exam code` with hint `Optional, e.g. AZ-104`
-  - `PDF file` with accepted file type help
-- Primary button: `Parse PDF`
-- Disabled state while request is pending.
-- Pending copy: `Uploading and parsing. This can take a moment for long PDFs.`
-- Success panel:
-  - `Parsed “{title}”.`
-  - CTA link/button: `Review questions`
-  - Secondary text: `{questionCount if available} questions detected` only if returned by API; otherwise omit.
-- Error panel:
-  - Title: `Parse failed`
-  - Explain impact: `The document was saved, but questions could not be extracted.` only if true; otherwise `The upload or parse request failed.`
-  - Show raw error text in a readable `<pre>` or wrapped block.
-  - CTA: `Try again`
-
-Implementation note: current upload response only returns `{ documentId, title }`. That is enough for the success CTA. If implementer wants success metrics without reload, optional backend response fields could be `status`, `detectedCount`, `lowConfidenceCount`; do not block the UI pass on this.
-
-### Recent documents list
-Use cards or a compact list, not a table for MVP.
-
-Each document card shows:
-- Title
-- File name
-- Exam code if present
-- Status badge
-- Question count
-- Low-confidence/review count
-- Updated date
-- Primary CTA: `Review questions`
-
-Card status rules:
-- `parsed` / `practice_ready` / `approved`: positive/ready styling.
-- `needs_review`: warning styling.
-- `parse_failed`: error styling.
-- `uploaded`: neutral/pending styling.
-
-### Empty state
-If no documents:
-- Title: `No PDFs parsed yet`
-- Body: `Upload a study or exam PDF to extract questions for review.`
-- CTA should point attention to the upload form, not navigate away.
-
-### Loading/error states
-`/` is server-rendered; route-level loading is optional unless `loading.tsx` is added. The upload form must handle pending/error/success locally.
-
-## 5. Route: `/documents/[id]` — Document review
-
-### User goal
-Understand document parse quality and review questions efficiently.
-
-### Primary action
-Review priority questions. CTA text in header: `Open practice hub` only when there are questions; otherwise hide/disable and explain why.
-
-### Secondary actions
-- Return to `Documents`
-- Filter question list
-
-### Layout
-1. Breadcrumb/back link: `Documents / {title}` or simple `← Documents`.
-2. Document summary header.
-3. Quality/readiness panel.
-4. Filter bar.
-5. Question list.
-
-### Document summary header
-Show:
-- Title
-- File name
-- Exam code if present
-- Status badge
-- Pages: `pageCount ?? n/a`
-- Detected questions: `detectedCount` and/or `questions.length`
-- Low-confidence: `lowConfidenceCount`
-- Parser version: `parserVersion ?? n/a`
-- Updated date
-- CTA: `Open practice hub` linking to `/practice?documentId={id}`
-
-If `status` is `parse_failed`, prioritize an error callout with `document.notes`.
-
-### Quality/readiness panel
-Purpose: within 5 seconds, show whether the document needs human review.
-
-Visible metrics:
-- High-confidence questions: `questions.filter(q => q.parseConfidence >= 0.8 && !q.needsReview).length`
-- Review-needed questions: derived count below
-- Missing answers count
-- Missing references count
-- Missing explanations count
-
-Review-needed definition for UI:
-A question needs review if any are true:
-- `question.needsReview === true`
-- `question.reviewStatus !== 'approved'`
-- `question.parseConfidence < 0.8`
-- missing `finalAnswer`
-- no options
-- missing `explanation`
-- missing references (`referencesRaw` empty/null and parsed JSON empty/null)
-
-Do not rely only on `lowConfidenceCount`; it is useful but incomplete for missing-data review.
-
-### Warnings/reasons
-Current persisted data has:
-- Document-level `notes` (joined warnings)
-- Question fields: `parseConfidence`, `needsReview`, `reviewStatus`, missing field signals
-- Not persisted: `confidenceReasons` from payload
-
-Display strategy:
-- Document warnings: split `document.notes` by newline and render in a warning callout.
-- Question warnings: derive from fields and display compact chips/rows:
-  - `Low confidence`
-  - `Needs review`
-  - `Missing answer`
-  - `Missing options`
-  - `Missing explanation`
-  - `Missing references`
-
-Optional implementation note: persisting `confidenceReasons` would improve specificity, but it is not required for this UI slice and should not be implemented by the frontend constructor unless explicitly approved.
-
-### Filters
-In-slice if lightweight:
-- `All`
-- `Needs review`
-- `Low confidence`
-- `Missing answer`
-- `Missing references`
-
-Recommended implementation: client-side filter island around already-loaded questions. No DB/API change needed.
-
-If time is tight, implement only visual filter spec as follow-up, but the data mapping is straightforward enough to include in this slice.
-
-### Question card design
-Each question card uses two-level hierarchy:
-1. Metadata row:
-   - `Q{sourceOrdinal}`
-   - Page: `sourcePage ?? n/a`
-   - Confidence badge/meter
-   - Review status badge
-   - Warning chips
-2. Content body:
-   - Question text with generous line-height and max readable width.
-   - Options grouped in clear blocks.
-   - Correct option indicated by badge/text `Correct answer`, not only ✅ or green.
-   - Final answer panel.
-   - Explanation panel.
-   - References panel.
-
-Long content rules:
-- Do not clamp question stems by default.
-- Use `white-space: pre-wrap` only where source formatting needs preserving.
-- Keep line length readable (`max-width` around 72–82ch for prose sections).
-
-Missing field copy:
-- `Answer missing — review before practice`
-- `Explanation missing`
-- `References missing`
-- Avoid bland `Not detected` except as secondary detail.
-
-### Empty states
-If document exists but has zero questions:
-- Title: `No questions detected`
-- Body: `The parser completed without extracting questions. Review document warnings or reparse with a cleaner PDF.`
-- Show `document.notes` if available.
-- CTA: `Back to documents`
-
-### Responsive behavior
-Mobile:
-- Summary metrics stack.
-- Metadata chips wrap.
-- Options occupy full width.
-- Filter bar becomes horizontally scrollable pill row if needed.
-
-Tablet/desktop:
-- Summary metrics can use grid.
-- Quality panel can sit above list in 2–4 metric cards.
-- Do not use a two-column question layout; long exam questions need width.
-
-## 6. Route: `/practice` — Training hub / preview
-
-### User goal
-Choose a parsed document and preview practice readiness.
-
-### Critical honesty rule
-Do not fake a completed practice engine. If only preview exists, label it as preview and make any unavailable action clearly disabled or framed as next step.
-
-### Important implementation warning
-Current `app/practice/page.tsx` calls `createPracticeSession()` during page render, which writes a `PracticeSession` on GET. For the UI pass, avoid creating sessions just to preview. The constructor should either:
-- render a preview from document questions without calling `createPracticeSession()`, or
-- leave a documented implementation note and keep the CTA disabled until a proper POST/server action exists.
-
-Preferred MVP behavior: no DB writes on page load.
-
-### Layout
-1. Page header: `Practice hub`
-2. Document selector card
-3. Readiness panel for selected document
-4. Session preview list/cards
-5. Start practice CTA state
-
-### Document selector
-Use a labeled select or card list:
-- Label: `Choose document`
-- Each option text: `{title} — {detectedCount} questions — {status}`
-- Submit button: `Load preview`
-
-### Readiness panel
-For selected document:
-- Questions available
-- Review-needed / low-confidence count
-- Missing answer count
-- Status
-
-Rules:
-- If no document: empty state.
-- If selected status is `parse_failed` or zero questions: error/empty panel, no start CTA.
-- If review issues exist: warning panel `Practice is available as preview, but review these items first.`
-- If clean enough: positive panel `Ready for practice preview.`
-
-### Session preview
-Show compact cards for up to 20 questions:
-- `Q{sourceOrdinal}`
-- Truncated/summary question text (2–4 lines is okay here)
-- Option count
-- Confidence badge
-- Warning chips
-
-### CTA
-If actual practice flow remains incomplete:
-- Primary button disabled: `Start practice — coming next`
-- Secondary link: `Review selected document`
-
-If implementer wires an existing safe start action later, it must be a deliberate POST/server action, not a render side effect.
-
-### Empty state
-If no documents exist:
-- Title: `No practice-ready documents`
-- Body: `Parse a PDF first, then review low-confidence questions before practicing.`
-- CTA: `Upload a PDF`
-
-## 7. State matrix
-
-| State | Where | Required UI |
-| --- | --- | --- |
-| Empty documents | `/`, `/practice` | Guidance + upload CTA/context |
-| Empty questions | `/documents/[id]`, `/practice` | Clear no-questions explanation + review/reparse guidance |
-| Upload pending | Upload form | Disabled submit + pending copy/spinner text |
-| Upload success | Upload form | Success callout + direct document link |
-| Upload error | Upload form | Error callout + readable message + retry path |
-| Parse failed document | Document cards/detail | Error badge/callout + notes |
-| Needs review | Cards/detail/questions/practice | Warning badge/chips + reason text |
-| Low confidence | Questions/metrics | Confidence badge + not color-only label |
-| Missing data | Question cards/practice preview | Explicit warning chip and panel text |
-| Loading route | Optional | Skeletons preserving layout if added |
-
-## 8. Visual rules for confidence/review/warnings
-
-### Confidence bands
-- High: `>= 0.8` → `High confidence`, success/neutral-positive styling.
-- Medium: `>= 0.6 && < 0.8` → `Review recommended`, warning styling.
-- Low: `< 0.6` → `Low confidence`, error/warning styling.
-
-Always show numeric confidence as percent or decimal with label, e.g. `Confidence 72%`.
-
-### Review status
-- `approved`: success badge `Approved`
-- `needs_review` or `needsReview`: warning badge `Needs review`
-- other/custom: neutral badge with raw value prettified
-
-### Warnings
-Warnings must include text labels. Color can reinforce severity but cannot be the only signal.
-
-## 9. Accessibility requirements
-
-- Use semantic `header`, `nav`, `main`, `section`, `form`, `label`, `button`, `ul/li` where appropriate.
-- Forms need visible labels and optional help text.
-- File input remains native.
-- Disabled buttons must explain why when the reason is not obvious.
-- Focus state must be visible on links, buttons, inputs, selects, filter pills.
-- Active nav/filter state must include `aria-current` or `aria-pressed` where appropriate.
-- Error callouts should use `role="alert"` only for dynamic client-side errors; static server-rendered errors do not need aggressive ARIA.
-- Do not use emoji as the sole meaning indicator.
-- Maintain contrast for text and badges.
-- Touch targets should be at least 44px high where practical.
-
-## 10. Data mapping from current models
-
-### Document (`prisma.schema`)
-- `id` → links, selected document
-- `title` → titles/cards/select labels
-- `examCode` → metadata chip
-- `fileName` → subtitle
-- `status` → `StatusBadge`
-- `parserVersion` → document summary metadata
-- `pageCount` → document summary
-- `detectedCount` → metrics/cards
-- `lowConfidenceCount` → metrics/cards/readiness warning
-- `notes` → document warning callout
-- `createdAt`, `updatedAt` → recency metadata
-- `questions` → detail/practice preview
-
-### Question
-- `id` → render key, future attempt target
-- `sourcePage` → metadata
-- `sourceOrdinal` → question number
-- `questionText` → question body/preview
-- `explanation` → explanation panel + missing warning
-- `finalAnswer` → answer panel + missing warning
-- `referencesRaw` / `references` → references panel + missing warning
-- `parseConfidence` → confidence badge/meter/filter
-- `needsReview` → review badge/filter
-- `reviewStatus` → review badge/readiness logic
-- `topic` → optional metadata chip if present
-- `options` → option list
-
-### Option
-- `label` → option prefix
-- `text` → option content
-- `isCorrect` → correct-answer marker
-- `displayOrder` → ordering
-
-## 11. Out of scope
-
-- Parser, extractor, Azure/OpenRouter/provider changes.
-- `.env`, credentials, parser config, DB reset/cleanup, `var/debug/` changes.
-- New UI framework.
-- Full exam simulator, scoring workflow, history dashboard, spaced repetition.
-- Persisting `confidenceReasons` unless separately approved.
-- Dedicated review route unless explicitly added in a later slice.
-
-## 12. Acceptance criteria
-
-1. App has coherent shell/nav across `/`, `/documents/[id]`, and `/practice`.
-2. `/` communicates inventory, parse quality, upload workflow, pending/success/error states, and direct next action.
-3. Document cards show status, question count, low-confidence/review signal, and review CTA.
-4. `/documents/[id]` makes long questions readable and review priorities obvious within 5 seconds.
-5. Confidence, review, missing-answer/options/explanation/reference signals are visible without debug artifacts.
-6. `/practice` is an honest training hub/preview and does not create sessions on page load if avoidable.
-7. UI is responsive from mobile to desktop without horizontal overflow.
-8. Basic accessibility requirements are met: semantics, labels, visible focus, keyboard reachable controls, non-color-only states.
-9. No backend/parser/provider/secrets/debug files changed except optional, documented read-only data exposure if absolutely necessary.
-10. Verification results are reported honestly, including known lint blocker if it persists.
-
-## 13. Verification checklist for `frontend.react-next`
-
-Run when implementation is complete:
+- Keep question cards single-column with readable width. Do not split stem/options/details into cramped columns.
+- The filter/action bar may align progress left and filters/actions right.
+
+## 8. Small recommended improvements
+
+Implement only if low-risk in the next pass:
+1. Progress: `{answered}/{total}` plus score after at least one answer.
+2. Filters: `Unanswered`, `Incorrect`, `Needs review`.
+3. Local reset button with confirmation only if many answers exist; otherwise simple reset is fine.
+4. Collapsed document warning (`Parser notes`) instead of prominent warning cards.
+5. Minimal confidence/review chips, count-based and subtle.
+6. Optional `Review incorrect only` empty state: `No incorrect answers yet.`
+
+Avoid for now:
+- Full exam simulator.
+- Timers.
+- DB attempt persistence.
+- Charts.
+- Large quality/readiness cards on document detail.
+
+## 9. `/practice` route
+
+Keep it honest and simple:
+- Do not create practice sessions on page load.
+- It can remain a preview hub.
+- Align copy with the quiz/review direction: `Start practice — coming next` can stay disabled until a deliberate POST/server action exists.
+
+## 10. Implementation handoff for `frontend.react-next`
+
+Target files likely affected:
+- `components/ui.tsx` or new `components/question-review-card.tsx`
+- `app/documents/[id]/page.tsx`
+- `app/globals.css`
+- optionally small helper module for question correctness/progress state
+
+Recommended approach:
+1. Keep server data loading in `/documents/[id]/page.tsx`.
+2. Add a small client island for the interactive question list/cards.
+3. Keep answer state local in that client island: `{ [questionId]: optionId }`.
+4. Derive `answered`, `correct`, `incorrect`, and filters from local state.
+5. Replace always-visible final answer/explanation/references with the post-answer disclosure.
+6. Remove or collapse large quality panels/warning cards on document detail.
+7. Keep all parser/provider/DB/env/debug files untouched.
+
+## 11. Acceptance criteria
+
+- Document detail page no longer feels dominated by quality cards/warnings.
+- The main document summary is the number of questions.
+- Options do not reveal correctness before answering.
+- After answering, correct/incorrect states are visible with text and color.
+- Explanation/references are hidden behind a disclosure and available after answering.
+- Progress and filters help study without adding clutter.
+- Responsive and keyboard interaction work.
+- No backend/parser/provider/config/DB changes.
+
+## 12. Verification
+
+For this documentation-only architect pass:
+
+```bash
+git diff --check
+```
+
+For the next implementation pass:
 
 ```bash
 COREPACK_HOME=/home/node/.cache/corepack pnpm test
@@ -442,10 +220,4 @@ COREPACK_HOME=/home/node/.cache/corepack pnpm build
 COREPACK_HOME=/home/node/.cache/corepack pnpm lint
 ```
 
-Manual checks:
-- Mobile width around 360px: no horizontal scroll, upload form usable, cards readable.
-- Tablet/desktop: metrics and cards align consistently.
-- Keyboard: nav, upload form, filters, document links, selector, buttons reachable with visible focus.
-- Upload form: pending disables duplicate submit; success/error copy is readable.
-- Document page: low-confidence/missing-data question is visibly flagged.
-- Practice page: no session is silently created by rendering if preview-only behavior is implemented.
+Report the known lint blocker honestly if `eslint-plugin-react-hooks` is still missing.
