@@ -1,30 +1,26 @@
 - State: DONE
-- Current phase: Fix Azure Document Intelligence async polling so raw artifacts persist final succeeded payload
-- Last update: 2026-04-24 19:15 UTC
+- Current phase: Reparse idempotente por documento implementado como snapshot completo
+- Last update: 2026-04-25 12:59 UTC
 
 ## Progress log
-- [x] Confirmed the Azure DI adapter bug is in the real HTTP client path: it only performed a single poll after `operation-location`, so real runs could persist a `status: running` payload as `azure_document_intelligence.raw.json`
-- [x] Updated `HttpAzureDocumentIntelligenceClient` to read the initial response body, follow `operation-location`, and continue polling until `status = succeeded`
-- [x] Added explicit handling for `failed`, timeout exhaustion, and unexpected statuses with traceable error messages
-- [x] Kept the downstream pipeline intact: adapter persistence still writes whatever `analyze_document()` returns, which is now the final useful payload for mapping
-- [x] Added focused adapter/client tests covering running→succeeded, failed operation, and poll timeout
-- [x] Ran `parser/.venv/bin/ruff check` successfully on the changed extractor and test files
+- [x] Confirmado que los últimos artefactos ya usan Azure Document Intelligence correctamente: raw final `succeeded`, canonical poblado y normalized limpio.
+- [x] Confirmado que la contaminación visible en UI venía de persistencia: `persistParsedDocument()` actualizaba el `Document` existente por `sha256` pero no eliminaba `Question`/`Option` antiguas que ya no estaban en el último payload.
+- [x] Implementado snapshot completo en `persistParsedDocument()`: dentro de la misma transacción, tras resolver/crear/actualizar el `Document`, se eliminan opciones y preguntas existentes de ese documento antes de insertar las preguntas del payload nuevo.
+- [x] Cambiado el loop de persistencia de preguntas de `upsert` incremental a `create` tras limpieza transaccional.
+- [x] Añadido test de regresión con mismo `sha256` parseado dos veces; verifica que el documento conserva el mismo id, contiene solo las preguntas del segundo payload y no sobreviven opciones antiguas.
+- [x] No se tocaron `.env`, claves, OpenRouter/provider, DB local existente, `var/debug/` ni `..env.swp`.
+
+## Verification
+- [x] `COREPACK_HOME=/home/node/.cache/corepack pnpm test` ✅ — 3 files, 7 tests passed.
+- [x] `COREPACK_HOME=/home/node/.cache/corepack pnpm typecheck` ✅.
+- [!] `COREPACK_HOME=/home/node/.cache/corepack pnpm lint` falla por dependencia preexistente faltante: `eslint-plugin-react-hooks`, referenciada desde `eslint-config-next/core-web-vitals`. No parece causado por este slice.
 
 ## Blockers
-- Full pytest execution is still blocked in this session environment:
-  - `uv` is not available on `PATH`
-  - system Python is 3.11, while the parser env/site-packages were built for Python 3.12
-  - the checked-in `.venv` Python entrypoints point to `/home/pi/...` and are not directly runnable here
-- Because of that, I could not run repo-native `pytest` end to end from this shell
+- Ninguno para el cambio de persistencia.
 
 ## Pending approvals
-- Ninguna para este pass
+- Antes de limpiar/resetear la DB local existente o borrar datos del documento afectado, pedir aprobación humana explícita.
 
 ## Next steps
-- En un entorno con Python 3.12 + `uv` funcional, ejecutar:
-  - `uv --directory parser run pytest tests/test_azure_document_intelligence_adapter.py`
-  - `uv --directory parser run pytest`
-  - `uv --directory parser run ruff check .`
-- Repetir el parse real que fallaba y validar que:
-  - `azure_document_intelligence.raw.json` ya contiene `status: succeeded` + `analyzeResult`
-  - `canonical_document.json` deja de salir con `pages: []`
+1. Con aprobación de Alex, hacer limpieza/reparse controlado de la DB local/documento afectado y validar UI Parse.
+2. Corregir la dependencia de lint (`eslint-plugin-react-hooks`) en un slice separado si Alex quiere dejar `pnpm lint` verde.

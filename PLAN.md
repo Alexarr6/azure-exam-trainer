@@ -1,3 +1,61 @@
+## 0. Plan acotado aprobado para el siguiente implementer: reparse idempotente por documento
+
+### Diagnóstico confirmado
+- Azure Document Intelligence ya está entrando por el camino correcto en los últimos artefactos: `extractor=azure_document_intelligence`, raw final `succeeded`, canonical poblado y normalized limpio.
+- La contaminación visible en la UI no viene del extractor: viene de `persistParsedDocument()` en `lib/documents.ts`.
+- Cuando se sube/reparsea el mismo PDF, el `Document` existente se localiza por `sha256` y se actualizan sus metadatos, pero no se eliminan las `Question` antiguas que ya no aparecen en el último payload.
+- El `upsert` por `documentId + fingerprint` solo reemplaza las preguntas cuyo fingerprint coincide; cualquier pregunta vieja con fingerprint distinto queda viva, con sus opciones, y la UI mezcla runs anteriores con el último parse limpio.
+
+### Cambios mínimos esperados
+1. En `persistParsedDocument()`, dentro de la misma transacción y después de resolver/actualizar/crear el `Document`, hacer que la persistencia represente **un snapshot completo del último parse** para ese `documentId`.
+2. Opción recomendada para este slice: borrar todas las preguntas existentes del documento (`tx.question.deleteMany({ where: { documentId: document.id } })`) antes de crear las preguntas del nuevo payload. Las `Option` caen por cascade.
+3. Cambiar el loop de preguntas de `upsert` a `create` simple después del borrado, manteniendo `fingerprint`, `sourceOrdinal`, confidence, review flags, references y options igual que ahora.
+4. Mantener la operación atómica dentro de `prisma.$transaction`; no dejar un estado intermedio con documento actualizado y preguntas viejas.
+5. No tocar schema/migraciones salvo que el implementer descubra una razón real; este fix debe vivir en lógica de persistencia.
+6. `persistParseFailure()` puede quedarse fuera del cambio salvo que sea barato limpiar preguntas en fallo. Si se decide limpiarlas, documentarlo explícitamente porque cambia semántica: un fallo de reparse pasaría a ocultar preguntas anteriores. Recomendación para este slice: no tocarlo.
+
+### Tests a añadir/actualizar
+- Añadir un test unitario/integración de persistencia para `persistParsedDocument()` que cubra reparse del mismo `sha256`:
+  - primer payload: Q1 + Q2;
+  - segundo payload con mismo `sha256`: solo Q1 limpio o Q1/Q2 con contenido distinto;
+  - assert: el documento final contiene exactamente las preguntas del segundo payload, sin preguntas obsoletas ni opciones antiguas.
+- El test debe verificar también que las opciones antiguas no sobreviven tras el reparse.
+- Preferencia: test con Prisma/SQLite aislado de test si ya hay patrón; si no lo hay, mock transaccional mínimo o fixture controlada, pero sin depender de Azure real ni de LLM real.
+- Si se añade limpieza total, adaptar expectativas existentes que asumieran upsert acumulativo.
+
+### Comandos de verificación
+```bash
+pnpm test
+pnpm typecheck
+pnpm lint
+# si el entorno Python/uv está operativo y no alarga el pass:
+uv --directory parser run pytest
+uv --directory parser run ruff check .
+```
+
+Smoke manual recomendado después del merge, con aprobación humana para tocar la DB local:
+1. Limpiar o aislar la DB local existente.
+2. Reparsear el PDF afectado desde la UI Parse.
+3. Confirmar que el documento muestra solo el último resultado limpio y que no aparecen Q1/Q2 duplicadas de runs anteriores.
+
+### Política OpenRouter / LLM
+- Los agentes y subagentes no deben usar OpenRouter; mantener modelo default/session `openai-codex`.
+- El proyecto sí puede usar OpenRouter/LLM si Alex lo activa en `.env`.
+- No tocar claves, no forzar provider, no cambiar `.env` ni `.env.example` para este fix salvo necesidad directa y aprobada.
+- Los tests de este fix no deben hacer llamadas reales a Azure/OpenRouter/LLM. Cualquier smoke real queda manual y explícito.
+
+### Manejo de DB local existente
+- No borrar ni resetear la DB local automáticamente.
+- Proponer a Alex una limpieza/reparse controlada del documento afectado solo después de implementar y pasar tests.
+- Si se requiere limpiar datos locales, hacerlo con aprobación humana concreta y preferir backup previo o DB de test aislada.
+
+### Handoff para implementer
+- Empezar por `lib/documents.ts`, función `persistParsedDocument()`.
+- Tratar el nuevo payload como snapshot completo del documento, no como merge incremental.
+- Añadir el test de reparse idempotente antes o junto al cambio.
+- No tocar `var/debug/` ni `..env.swp`; no commitearlos.
+- Mantener `AGENTS.md` como está para el rol activo; no revertirlo en este pass.
+
 ## 1. Resumen ejecutivo
 Este proyecto ya no debe evolucionar el parser textual MVP como camino principal. El siguiente paso correcto es reconstruir el pipeline de parsing alrededor de contratos explícitos: `extractor adapter -> canonical intermediate model -> segmentation/assembly -> normalization -> confidence/review -> persistence/export`.
 

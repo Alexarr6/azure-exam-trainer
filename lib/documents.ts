@@ -75,42 +75,19 @@ export async function persistParsedDocument(input: DocumentBaseInput & {
           },
         });
 
+    await tx.option.deleteMany({
+      where: { question: { documentId: document.id } },
+    });
+    await tx.question.deleteMany({ where: { documentId: document.id } });
+
     for (const question of payload.questions) {
       const fingerprint = fingerprintQuestion(
         question.questionText,
         question.options.map((option) => option.text),
       );
 
-      await tx.question.upsert({
-        where: {
-          documentId_fingerprint: {
-            documentId: document.id,
-            fingerprint,
-          },
-        },
-        update: {
-          sourcePage: question.sourcePage ?? null,
-          sourceOrdinal: question.sourceOrdinal,
-          questionText: question.questionText,
-          explanation: question.explanation ?? null,
-          finalAnswer: question.finalAnswer ?? null,
-          referencesRaw: question.references.join('\n') || null,
-          references: question.references as Prisma.InputJsonValue,
-          parseConfidence: question.parseConfidence,
-          needsReview: question.needsReview,
-          reviewStatus: question.needsReview ? 'needs_review' : 'approved',
-          topic: question.topic ?? null,
-          options: {
-            deleteMany: {},
-            create: question.options.map((option) => ({
-              label: option.label,
-              text: option.text,
-              isCorrect: option.isCorrect,
-              displayOrder: option.displayOrder,
-            })),
-          },
-        },
-        create: {
+      await tx.question.create({
+        data: {
           documentId: document.id,
           sourcePage: question.sourcePage ?? null,
           sourceOrdinal: question.sourceOrdinal,
