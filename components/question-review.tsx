@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { EmptyState, StatusBadge, WarningChip, getQuestionWarnings, type QuestionLike } from '@/components/ui';
+import { useMemo, useState, type ReactNode } from 'react';
+import { EmptyState, StatusBadge, WarningChip, getQuestionWarnings, prettifyStatus, type QuestionLike, type QuestionWarning } from '@/components/ui';
 
 type FilterId = 'all' | 'unanswered' | 'correct' | 'incorrect' | 'needs-review';
 
@@ -14,7 +14,7 @@ const filters: { id: FilterId; label: string }[] = [
   { id: 'unanswered', label: 'Unanswered' },
   { id: 'correct', label: 'Correct' },
   { id: 'incorrect', label: 'Incorrect' },
-  { id: 'needs-review', label: 'Needs review' },
+  { id: 'needs-review', label: 'Review suggested' },
 ];
 
 function getCorrectOption(question: QuestionLike) {
@@ -31,18 +31,112 @@ function needsReview(question: QuestionLike) {
   return getQuestionWarnings(question).length > 0;
 }
 
-function formatReferences(referencesRaw: string | null, references: unknown) {
-  if (referencesRaw?.trim()) return referencesRaw;
-  if (Array.isArray(references) && references.length > 0) {
-    return references.map((reference) => String(reference)).join('\n');
+function isSimpleRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function stringifyReferenceValue(reference: unknown): string {
+  if (typeof reference === 'string') return reference;
+  if (typeof reference === 'number' || typeof reference === 'boolean') return String(reference);
+  if (!isSimpleRecord(reference)) return JSON.stringify(reference, null, 2);
+
+  const title = typeof reference.title === 'string' ? reference.title.trim() : '';
+  const name = typeof reference.name === 'string' ? reference.name.trim() : '';
+  const label = title || name;
+  const url = typeof reference.url === 'string' ? reference.url.trim() : typeof reference.href === 'string' ? reference.href.trim() : '';
+  if (label && url) return `${label} — ${url}`;
+  if (url) return url;
+
+  const parts = Object.entries(reference)
+    .filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
+    .map(([key, value]) => `${prettifyStatus(key)}: ${String(value)}`);
+
+  return parts.length > 0 ? parts.join(' · ') : JSON.stringify(reference, null, 2);
+}
+
+function getReferenceLines(referencesRaw: string | null, references: unknown) {
+  if (referencesRaw?.trim()) return referencesRaw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (Array.isArray(references) && references.length > 0) return references.map(stringifyReferenceValue).filter(Boolean);
+  if (typeof references === 'string' && references.trim()) return references.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (isSimpleRecord(references)) return [stringifyReferenceValue(references)].filter(Boolean);
+  return ['References missing'];
+}
+
+function trimTrailingUrlPunctuation(url: string) {
+  const match = url.match(/[),.;:!?]+$/);
+  if (!match) return { href: url, trailing: '' };
+  return { href: url.slice(0, -match[0].length), trailing: match[0] };
+}
+
+function LinkifiedText({ text }: { text: string }) {
+  const chunks: ReactNode[] = [];
+  const urlPattern = /https?:\/\/[^\s<>"']+/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = urlPattern.exec(text)) !== null) {
+    if (match.index > lastIndex) chunks.push(text.slice(lastIndex, match.index));
+    const { href, trailing } = trimTrailingUrlPunctuation(match[0]);
+    chunks.push(
+      <a key={`${href}-${match.index}`} href={href} target="_blank" rel="noopener noreferrer">
+        {href}
+      </a>,
+    );
+    if (trailing) chunks.push(trailing);
+    lastIndex = match.index + match[0].length;
   }
-  if (references && typeof references === 'object') return JSON.stringify(references, null, 2);
-  if (typeof references === 'string' && references.trim()) return references;
-  return 'References missing';
+
+  if (lastIndex < text.length) chunks.push(text.slice(lastIndex));
+  return <>{chunks.length > 0 ? chunks : text}</>;
+}
+
+function ReferencesBlock({ referencesRaw, references }: { referencesRaw: string | null; references: unknown }) {
+  const lines = getReferenceLines(referencesRaw, references);
+  return (
+    <div className="reference-lines">
+      {lines.map((line, index) => (
+        <p key={`${line}-${index}`}>
+          <LinkifiedText text={line} />
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function displayWarning(warning: QuestionWarning): QuestionWarning {
+  if (warning.label === 'Needs review') return { ...warning, label: 'Review suggested' };
+  return warning;
 }
 
 function getChipWarnings(question: QuestionLike) {
-  return getQuestionWarnings(question).filter((warning) => ['Needs review', 'Low confidence', 'Missing options', 'Missing answer'].includes(warning.label)).slice(0, 2);
+  return getQuestionWarnings(question)
+    .filter((warning) => ['Needs review', 'Low confidence', 'Missing options', 'Missing answer'].includes(warning.label))
+    .map(displayWarning)
+    .slice(0, 2);
+}
+
+function getReviewReasons(question: QuestionLike) {
+  const warnings = getQuestionWarnings(question);
+  const reasons: string[] = [];
+
+  for (const warning of warnings) {
+    if (warning.label === 'Needs review') {
+      if (question.needsReview && question.reviewStatus !== 'approved') {
+        reasons.push(`Parser flagged this and its review status is ${prettifyStatus(question.reviewStatus)}.`);
+      } else if (question.needsReview) {
+        reasons.push('Parser flagged this question for a quick manual check.');
+      } else {
+        reasons.push(`Review status is ${prettifyStatus(question.reviewStatus)}, not approved yet.`);
+      }
+    }
+    if (warning.label === 'Low confidence') reasons.push(`Parser confidence is ${Math.round(question.parseConfidence * 100)}%, so verify the wording and answer.`);
+    if (warning.label === 'Missing answer') reasons.push('The parser did not find a final answer.');
+    if (warning.label === 'Missing options') reasons.push('The parser did not find answer options.');
+    if (warning.label === 'Missing explanation') reasons.push('The parser did not find an explanation.');
+    if (warning.label === 'Missing references') reasons.push('The parser did not find references.');
+  }
+
+  return Array.from(new Set(reasons));
 }
 
 function matchesFilter(question: QuestionLike, selectedOptionId: string | undefined, filter: FilterId) {
@@ -145,6 +239,7 @@ function QuestionReviewCard({
   const answered = Boolean(selectedOptionId);
   const missingOptions = question.options.length === 0;
   const chips = getChipWarnings(question);
+  const reviewReasons = getReviewReasons(question);
   const result = getResultText(question, selectedOptionId);
   const showDetails = answered || missingOptions;
 
@@ -157,10 +252,12 @@ function QuestionReviewCard({
         {chips.map((warning) => <WarningChip key={warning.label} warning={warning} />)}
       </div>
 
+      {reviewReasons.length > 0 ? <ReviewSuggestedHelp reasons={reviewReasons} /> : null}
+
       <p id={`question-${question.id}`} className="question-text">{question.questionText}</p>
 
       {missingOptions ? (
-        <div className="inline-warning">Options missing — this question needs manual review.</div>
+        <div className="inline-warning">Options missing — check this question before using it for practice.</div>
       ) : (
         <div className="answer-option-list" role="group" aria-label={`Answers for question ${question.sourceOrdinal}`}>
           {question.options.map((option) => {
@@ -199,12 +296,24 @@ function QuestionReviewCard({
             </section>
             <section>
               <h4>References</h4>
-              <p>{formatReferences(question.referencesRaw, question.references)}</p>
+              <ReferencesBlock referencesRaw={question.referencesRaw} references={question.references} />
             </section>
           </div>
         </details>
       ) : null}
     </article>
+  );
+}
+
+function ReviewSuggestedHelp({ reasons }: { reasons: string[] }) {
+  return (
+    <details className="review-suggested-help">
+      <summary>Why review is suggested</summary>
+      <p>Review suggested means the parser thinks this question is worth checking before you trust it fully.</p>
+      <ul>
+        {reasons.map((reason) => <li key={reason}>{reason}</li>)}
+      </ul>
+    </details>
   );
 }
 

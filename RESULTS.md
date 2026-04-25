@@ -234,3 +234,32 @@ Se corrigió la persistencia de reparses del mismo PDF: `persistParsedDocument()
   - falla por dependencia preexistente faltante: `eslint-plugin-react-hooks`
   - el plugin lo referencia `eslint-config-next/core-web-vitals`
   - no parece causado por ese slice
+
+---
+
+## Frontend React/Next addendum — 2026-04-25 parser/UI polish Phase B
+
+### Resumen de entrega
+Implementada la Fase B del plan `0.2 Polish plan — parser cleanup + calmer review UI details` sobre el flujo minimal de revisión de preguntas.
+
+### Cambios realizados
+- `components/question-review.tsx`
+  - Las referencias dentro del disclosure de explanation/references ahora detectan URLs `http(s)` y las renderizan como links seguros con `target="_blank"` + `rel="noopener noreferrer"`.
+  - Soporta `referencesRaw`, `references` como string, arrays y objetos simples, conservando el texto no-URL en líneas legibles.
+  - La copia visible `Needs review` queda sustituida por `Review suggested`.
+  - Añade motivos concretos en lenguaje claro a partir de `getQuestionWarnings`, `parseConfidence`, datos faltantes, `needsReview` y `reviewStatus`.
+  - Añade una ayuda pequeña y colapsable: `Why review is suggested`, sin volver a meter cajas grandes ni mover el flujo al dashboard.
+- `app/globals.css`
+  - Estilos mínimos para referencias linkificadas y la ayuda colapsable.
+
+### Verificación ejecutada
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm test` ✅ (3 files / 7 tests)
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm typecheck` ✅
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm build` ✅
+  - Build completó correctamente.
+  - Sigue apareciendo el warning preexistente de ESLint: falta `eslint-plugin-react-hooks` requerido por `eslint-config-next/core-web-vitals`.
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm lint` ⚠️ bloqueado por la misma dependencia preexistente faltante: `eslint-plugin-react-hooks`.
+
+### Restricciones respetadas
+- No se tocó parser, `.env`, secretos, provider config, DB local ni `var/debug/`.
+- Explanation/references siguen ocultas hasta responder, salvo preguntas sin opciones.
