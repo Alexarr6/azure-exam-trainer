@@ -1,3 +1,130 @@
+## 0. UI improvement plan — MVP-professional product shell and review surface
+
+### Executive decision
+The parser is now good enough to stop treating the app like a debug harness. The next slice should be a frontend-significant UI pass: **planner -> frontend architect -> frontend.react-next**. Keep it MVP-professional: stronger hierarchy, better navigation, readable long questions, and fast quality signals. Do **not** redesign backend parsing, `.env`, provider config, Prisma schema, or `var/debug/` in this slice.
+
+### Scope
+In scope:
+1. Redesign the product shell and navigation across `/`, `/documents/[id]`, and `/practice`.
+2. Turn upload/ingest into a clear workflow with parse status, success/error states, and next actions.
+3. Replace flat document/question cards with scannable quality-first layouts.
+4. Surface confidence, review state, warnings/reasons, counts, and missing fields without requiring raw debug files.
+5. Improve empty, loading/pending, error, and review-needed states.
+6. Keep implementation within existing Next.js 15 App Router + React 19 + Prisma/SQLite patterns.
+
+Out of scope:
+- No parser, Azure/OpenRouter, `.env`, credentials, or provider changes.
+- No destructive DB reset or local data cleanup.
+- No new external UI framework unless frontend architect makes a very strong case; CSS modules/global CSS and small reusable components are enough.
+- No full practice engine rebuild; `/practice` gets a credible hub/preview, not a whole exam simulator.
+
+### Screens and components to redesign
+
+#### Shared shell
+- Add an app-level header/nav with product name, primary links: `Documents`, `Practice`, optionally `Review`.
+- Add a dashboard-style page structure: hero/status summary, primary action, secondary navigation.
+- Introduce reusable UI primitives instead of repeated inline styles:
+  - `AppShell` / `TopNav`
+  - `PageHeader`
+  - `MetricCard`
+  - `StatusBadge` with semantic variants
+  - `ConfidenceBadge` / confidence meter
+  - `EmptyState`
+  - `Callout` / warning panel
+  - `QuestionCard`
+  - `OptionList`
+
+#### `/` ingest + document list
+- Replace generic upload card with a guided ingest panel:
+  - step copy: upload -> parse -> review -> practice;
+  - exam code/file inputs;
+  - submit disabled/pending state;
+  - parse progress copy while `fetch` is running;
+  - success panel with direct link to parsed document;
+  - error panel with retry guidance and raw error text kept readable.
+- Add overview metrics above recent documents:
+  - total documents;
+  - total parsed questions;
+  - needs-review count / low-confidence count;
+  - latest parse status.
+- Document cards should show title, filename, status, question count, low-confidence count, updated date if available, and clear CTA: `Review questions`.
+- Empty state: explain what to upload and what the app will produce.
+
+#### `/documents/[id]` document review
+- Add a sticky-ish document summary/header with:
+  - title/file;
+  - status badge;
+  - page count;
+  - detected questions;
+  - low-confidence/review count;
+  - parser version if available;
+  - CTA to practice hub filtered by document.
+- Add quality/readiness panel:
+  - high-confidence vs review-needed summary;
+  - warnings/reasons where available from persisted fields;
+  - if no explicit warning data exists, derive visible signals from `parseConfidence`, `needsReview`, missing answer/explanation/references/options.
+- Redesign question list for long content:
+  - two-level hierarchy: compact metadata row + readable body;
+  - long stems use generous line-height and width constraints;
+  - options grouped in clear answer blocks;
+  - correct answer visually marked but not noisy;
+  - explanation/references in secondary panels;
+  - missing fields shown as review warnings, not bland “Not detected” text.
+- Add lightweight review filters if feasible without backend changes:
+  - all; needs review; low confidence; missing answer; missing references.
+  If server/client state gets too large for the slice, architect may defer filters and specify them as next iteration.
+- Empty state: document parsed but zero questions -> clear error/reparse guidance.
+
+#### `/practice` hub
+- Make it a training dashboard, not a dump:
+  - document selector with status/count metadata;
+  - readiness warning when selected document has low confidence/review items;
+  - session preview in compact cards;
+  - primary CTA copy like `Start practice` can remain disabled/non-functional if the underlying flow is only preview, but do not fake completed functionality.
+- Empty state when no parsed/approved docs exist.
+
+### Required states
+- Empty: no documents; no questions; no practice-ready documents.
+- Loading/pending: upload/parse in progress in `UploadForm`; avoid duplicate submit.
+- Success: parsed document with direct link and next action.
+- Error: upload/parse failure with readable message and retry path.
+- Review-needed: low confidence, missing answers/options/explanations/references, `needsReview=true`, or non-approved document status.
+- Degraded data: show `n/a`/missing fields as explicit warnings instead of pretending all is fine.
+
+### Acceptance criteria
+1. The app has a coherent shell/nav and feels like a small product rather than raw debug pages.
+2. A user can upload a PDF, see parse state, and jump directly to the parsed document on success.
+3. The home page communicates document inventory and parse quality at a glance.
+4. The document page makes long questions readable and review priorities obvious within 5 seconds.
+5. Confidence/review/missing-data signals are visible without opening debug artifacts.
+6. Practice hub clearly communicates what can be practiced and what is only preview.
+7. No parser/provider/credential/`.env`/`var/debug/` changes.
+8. Existing tests still pass; typecheck passes; build is attempted if viable; lint result is reported honestly, including the existing missing `eslint-plugin-react-hooks` blocker if it persists.
+
+### Verification commands
+Use the repo package manager and avoid network/provider calls:
+```bash
+COREPACK_HOME=/home/node/.cache/corepack pnpm test
+COREPACK_HOME=/home/node/.cache/corepack pnpm typecheck
+COREPACK_HOME=/home/node/.cache/corepack pnpm build
+COREPACK_HOME=/home/node/.cache/corepack pnpm lint
+```
+Expected note: `pnpm lint` may still fail until `eslint-plugin-react-hooks` is added/fixed; if it fails with that exact dependency error, document it as preexisting and do not bury the result.
+
+### Recommended pipeline / handoff
+1. **Human gate:** Alex approves this UI plan.
+2. **frontend architect pass (`frontend`)**
+   - Produce a concrete UI spec for the three routes, component inventory, information architecture, state matrix, and data-field mapping from current Prisma/lib return shapes.
+   - Decide whether filters on `/documents/[id]` are in-slice or next-slice.
+   - Keep the implementation path compatible with App Router server components plus small client islands.
+3. **React constructor pass (`frontend.react-next`)**
+   - Implement the approved spec only.
+   - Prefer reusable components and global CSS/design tokens over scattered inline styles.
+   - Keep commits atomic and do not touch backend/parser/provider files unless required for typed read-only UI data exposure and explicitly documented.
+
+### Handoff prompt for frontend architect
+You are the frontend architect for `/home/node/.openclaw/workspace/repos/azure-exam-pdf-trainer` on branch `iter/003`. Alex confirmed parsing now works after commit `207bc10 fix: replace document questions on reparse`; the next goal is an MVP-professional UI pass. Do not implement product code. Produce a spec/handoff for `frontend.react-next` covering `/`, `/documents/[id]`, `/practice`, shared shell/components, empty/loading/error/review states, confidence/warning display, navigation, acceptance criteria, and verification. Constraints: Next.js 15 App Router + React 19 + Prisma/SQLite; no OpenRouter for agents; do not touch `.env`, secrets, parser/provider config, or `var/debug/`; avoid backend changes unless a typed UI field is genuinely missing.
+
 ## 0. Plan acotado aprobado para el siguiente implementer: reparse idempotente por documento
 
 ### Diagnóstico confirmado

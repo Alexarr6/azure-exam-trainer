@@ -1,40 +1,51 @@
-import Link from 'next/link';
 import { UploadForm } from '@/components/upload-form';
+import { DocumentCard, EmptyState, MetricCard, PageHeader } from '@/components/ui';
 import { listDocuments } from '@/lib/documents';
 
 export default async function HomePage() {
   const documents = await listDocuments();
+  const parsedQuestions = documents.reduce((total, document) => total + document.detectedCount, 0);
+  const needsReview = documents.reduce(
+    (total, document) => total + document.lowConfidenceCount + (document.status === 'needs_review' ? 1 : 0),
+    0,
+  );
+  const latest = documents[0];
 
   return (
-    <div className="grid">
-      <section className="card">
-        <h1 style={{ marginTop: 0 }}>Azure Exam PDF Trainer</h1>
-        <p className="muted">
-          Local-first ingestion for Azure study PDFs. The parser uses PyMuPDF text extraction and stores normalized questions in SQLite.
-        </p>
+    <div className="page-stack">
+      <PageHeader
+        eyebrow="Local-first exam prep"
+        title="Azure Exam PDF Trainer"
+        description="Parse local study PDFs into reviewable questions, then practice from the cleanest results."
+      />
+
+      <section className="metrics-grid" aria-label="Document inventory summary">
+        <MetricCard label="Total documents" value={documents.length} hint="PDFs saved locally" />
+        <MetricCard label="Parsed questions" value={parsedQuestions} hint="Detected across documents" variant="success" />
+        <MetricCard label="Needs review" value={needsReview} hint="Low-confidence or review status" variant={needsReview > 0 ? 'warning' : 'success'} />
+        <MetricCard label="Latest parse" value={latest ? latest.status.replaceAll('_', ' ') : 'None'} hint={latest ? latest.title : 'Upload a PDF to start'} />
       </section>
 
       <UploadForm />
 
-      <section className="card">
-        <h2 style={{ marginTop: 0 }}>Recent documents</h2>
-        <div className="grid">
-          {documents.length === 0 ? <p className="muted">No documents parsed yet.</p> : null}
-          {documents.map((document) => (
-            <Link key={document.id} href={`/documents/${document.id}`} className="card" style={{ border: '1px solid #e2e8f0' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontWeight: 700 }}>{document.title}</div>
-                  <div className="muted">{document.fileName}</div>
-                </div>
-                <span className="badge">{document.status}</span>
-              </div>
-              <p className="muted" style={{ marginBottom: 0 }}>
-                {document.detectedCount} questions, {document.lowConfidenceCount} low-confidence
-              </p>
-            </Link>
-          ))}
+      <section className="section-stack" aria-labelledby="recent-documents-title">
+        <div className="section-title-row">
+          <div>
+            <h2 id="recent-documents-title">Recent documents</h2>
+            <p className="muted">Review parser quality before trusting questions in practice.</p>
+          </div>
         </div>
+
+        {documents.length === 0 ? (
+          <EmptyState
+            title="No PDFs parsed yet"
+            body="Upload a study or exam PDF to extract questions for review."
+          />
+        ) : (
+          <div className="document-grid">
+            {documents.map((document) => <DocumentCard key={document.id} document={document} />)}
+          </div>
+        )}
       </section>
     </div>
   );
