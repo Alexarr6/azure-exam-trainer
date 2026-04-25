@@ -14,21 +14,15 @@ export class ParserExecutionError extends Error {
 }
 
 export async function runParser(filePath: string): Promise<ParseDocumentPayload> {
-  const parserRoot = path.join(process.cwd(), 'parser');
-  const entryPoint = path.join(parserRoot, 'bases/cli/src/parser_cli/main.py');
-  const args = ['run', '--directory', parserRoot, 'python', entryPoint, filePath];
+  const repoRoot = process.cwd();
+  const parserRoot = path.join(repoRoot, 'parser');
+  const entryPoint = path.join(parserRoot, 'run_cli.py');
 
   const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-    const pythonPath = [
-      path.join(parserRoot, 'bases/cli/src'),
-      path.join(parserRoot, 'components/contracts/src'),
-      path.join(parserRoot, 'components/extractor/src'),
-      path.join(parserRoot, 'components/normalizer/src'),
-    ].join(':');
-
-    const child = spawn('uv', args, {
-      cwd: parserRoot,
-      env: { ...process.env, PYTHONPATH: pythonPath },
+    const child = spawn('uv', ['run', '--directory', parserRoot, 'python', entryPoint, filePath], {
+      // Important: run from repo root so `parser/bootstrap.py` can resolve the repo root correctly.
+      cwd: repoRoot,
+      env: { ...process.env },
     });
 
     let output = '';
