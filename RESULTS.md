@@ -1,5 +1,36 @@
 # RESULTS.md
 
+## Parser/normalizer option vote-suffix cleanup — 2026-04-25
+
+### Resumen de entrega
+Se corrigió la contaminación de opciones por sufijos de community vote/final answer en el parser, limpiando el texto normalizado en origen sin ocultarlo en React.
+
+### Cambios realizados
+- `parser/components/normalizer/src/parser_normalizer/questions.py`
+  - añade helper para retirar solo sufijos finales tipo `A (100%)`/`B (76%)` asociados a la opción o a la respuesta final detectada.
+  - aplica la limpieza en opciones multilinea/inline y de nuevo tras detectar `final_answer`, preservando `final_answer` e `is_correct`.
+- `parser/components/normalizer/src/parser_normalizer/canonical_pipeline.py`
+  - reutiliza la limpieza en `_assemble_options`, opciones inline fallback y salidas LLM-normalized.
+  - acepta marcadores numéricos canónicos tipo `1.` para mantener verde la regresión existente de canonical pipeline.
+- `parser/tests/test_normalizer.py` y `parser/tests/test_canonical_pipeline.py`
+  - añaden cobertura Yes/No, A-D flattened, canonical wrapped, y casos negativos con porcentajes legítimos dentro del texto.
+
+### Verificación ejecutada
+- `PATH="$HOME/.local/bin:$PATH" uv --directory parser run pytest tests/test_normalizer.py tests/test_canonical_pipeline.py` ✅ (15 passed)
+- `PATH="$HOME/.local/bin:$PATH" make parser-test` ✅ (50 passed)
+- Smoke local sin LLM: `PATH="$HOME/.local/bin:$PATH" PARSER_LLM_NORMALIZATION_ENABLED=false make parser-run-legacy PDF=var/uploads/az_104_sample_5p.pdf` ✅
+  - job `az_104_sample_5p-fbe8c2f4393d-20260425T143906Z`
+  - 15 preguntas, 10 `finalAnswer`, 0 matches `Yes/No <label> (%)` en option text.
+- `PATH="$HOME/.local/bin:$PATH" make parser-lint` ⚠️
+  - `ruff check` pasó.
+  - `ruff format --check` sigue bloqueado por dos archivos preexistentes fuera del slice: `components/extractor/src/parser_extractor/azure_document_intelligence.py`, `tests/test_azure_document_intelligence_adapter.py`.
+
+### Restricciones respetadas
+- No se tocó UI, `.env`, secretos, provider config, DB ni `var/debug/`.
+- No se hicieron llamadas Azure/OpenRouter; LLM quedó deshabilitado en gates/smoke.
+
+---
+
 ## Frontend React/Next quiz/review refinement implementation — 2026-04-25
 
 ### Resumen de entrega

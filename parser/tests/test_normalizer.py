@@ -42,6 +42,57 @@ def test_normalize_document_extracts_inline_options_when_lines_are_flattened() -
     assert parsed.questions[0].options[1].is_correct is True
 
 
+def test_normalize_document_strips_trailing_vote_suffixes_from_yes_no_options() -> None:
+    pages = [
+        {
+            "page_number": 1,
+            "text": """1. Should you enable this setting?\nA. Yes A (100%)\nB. No A (100%)\nAnswer: A""",
+        }
+    ]
+
+    parsed = normalize_document(pages)
+
+    assert [option.text for option in parsed.questions[0].options] == ["Yes", "No"]
+    assert parsed.questions[0].final_answer == "A"
+    assert parsed.questions[0].options[0].is_correct is True
+
+
+def test_normalize_document_strips_trailing_vote_suffix_from_flattened_options() -> None:
+    pages = [
+        {
+            "page_number": 1,
+            "text": """1. Choose the best service. A. Azure Policy A (12%) B. Resource Group B (100%) C. Virtual Network C (0%) D. Storage Account D (0%) Answer: B""",
+        }
+    ]
+
+    parsed = normalize_document(pages)
+
+    assert [option.text for option in parsed.questions[0].options] == [
+        "Azure Policy",
+        "Resource Group",
+        "Virtual Network",
+        "Storage Account",
+    ]
+    assert parsed.questions[0].final_answer == "B"
+    assert parsed.questions[0].options[1].is_correct is True
+
+
+def test_normalize_document_keeps_legitimate_percentages_inside_option_text() -> None:
+    pages = [
+        {
+            "page_number": 1,
+            "text": """1. Which statement is accurate?\nA. Use tier A for workloads with 99.9% availability targets\nB. Choose plan B when 80% of traffic is internal\nAnswer: A""",
+        }
+    ]
+
+    parsed = normalize_document(pages)
+
+    assert parsed.questions[0].options[0].text == (
+        "Use tier A for workloads with 99.9% availability targets"
+    )
+    assert parsed.questions[0].options[1].text == "Choose plan B when 80% of traffic is internal"
+
+
 def test_normalize_document_keeps_questions_without_options_reviewable() -> None:
     pages = [
         {

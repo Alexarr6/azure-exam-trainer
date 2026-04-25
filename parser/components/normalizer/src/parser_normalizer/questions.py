@@ -18,6 +18,10 @@ REFERENCES_RE = re.compile(
     r"(?is)(?:^|\n)references?\s*[:\-]\s*(?P<body>.+?)(?=(?:\ntopic\s*[:\-])|\Z)"
 )
 TOPIC_RE = re.compile(r"(?im)^\s*topic\s*[:\-]\s*(?P<body>.+)$")
+TRAILING_VOTE_SUFFIX_RE = re.compile(
+    r"\s+(?P<label>[A-D])\s*\(\s*\d+(?:\.\d+)?\s*%\s*\)\s*$",
+    re.IGNORECASE,
+)
 METADATA_PREFIXES = ("explanation", "references", "topic")
 
 
@@ -28,13 +32,24 @@ def _is_metadata_line(line: str) -> bool:
     )
 
 
+def _clean_option_text(text: str, label: str, extra_labels: set[str] | None = None) -> str:
+    """Remove trailing ExamTopics-style vote artifacts from option display text."""
+    artifact_labels = {label.strip().upper(), *(extra_labels or set())}
+    match = TRAILING_VOTE_SUFFIX_RE.search(text)
+    if match and match.group("label").upper() in artifact_labels:
+        return text[: match.start()].strip()
+    return text.strip()
+
+
 def _extract_inline_options(lines: list[str]) -> list[ParsedOption]:
     candidate_lines = [line for line in lines if not _is_metadata_line(line)]
     inline_candidates = " ".join(candidate_lines)
     return [
         ParsedOption(
             label=option_match.group("label").upper(),
-            text=option_match.group("body").strip(),
+            text=_clean_option_text(
+                option_match.group("body").strip(), option_match.group("label")
+            ),
             display_order=order,
         )
         for order, option_match in enumerate(INLINE_OPTION_RE.finditer(inline_candidates), start=1)
@@ -69,7 +84,9 @@ def normalize_document(pages: list[dict[str, object]]) -> ParsedDocument:
                 options.append(
                     ParsedOption(
                         label=option_match.group("label"),
-                        text=option_match.group("body").strip(),
+                        text=_clean_option_text(
+                            option_match.group("body").strip(), option_match.group("label")
+                        ),
                         display_order=order,
                     )
                 )
@@ -95,7 +112,14 @@ def normalize_document(pages: list[dict[str, object]]) -> ParsedDocument:
                     if part.strip()
                 }
                 options = [
-                    option.model_copy(update={"is_correct": option.label in answer_labels})
+                    option.model_copy(
+                        update={
+                            "text": _clean_option_text(
+                                option.text, option.label, extra_labels=answer_labels
+                            ),
+                            "is_correct": option.label in answer_labels,
+                        }
+                    )
                     for option in options
                 ]
 

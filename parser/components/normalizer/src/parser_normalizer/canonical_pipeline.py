@@ -18,6 +18,7 @@ from parser_normalizer.questions import (
     INLINE_FINAL_ANSWER_RE,
     REFERENCES_RE,
     TOPIC_RE,
+    _clean_option_text,
     _extract_inline_options,
 )
 from parser_normalizer.llm_normalization import (
@@ -28,7 +29,7 @@ from parser_normalizer.llm_normalization import (
 from parser_normalizer.scoring import decide_document_status, score_question
 
 QUESTION_START_RE = re.compile(
-    r"(?im)^\s*(?:topic\s+\d+\s+)?(?:question\s*#?\s*|q\s*)(?P<number>\d+)(?:\s+topic\s+\d+)?[\).:-]?\s*(?P<body>.*)$"
+    r"(?im)^\s*(?:topic\s+\d+\s+)?(?:question\s*#?\s*|q\s*)?(?P<number>\d+)(?:\s+topic\s+\d+)?[\).:-]?\s*(?P<body>.*)$"
 )
 OPTION_RE = re.compile(r"(?im)^\s*(?P<label>[A-D])[\).:-]\s*(?P<body>.+)$")
 CHROME_PATTERNS = [
@@ -230,7 +231,14 @@ def assemble_question_candidate(candidate: QuestionCandidate, *, ordinal: int) -
             part.strip().upper() for part in re.split(r"[,/ ]+", final_answer) if part.strip()
         }
         options = [
-            option.model_copy(update={"is_correct": option.label in answer_labels})
+            option.model_copy(
+                update={
+                    "text": _clean_option_text(
+                        option.text, option.label, extra_labels=answer_labels
+                    ),
+                    "is_correct": option.label in answer_labels,
+                }
+            )
             for option in options
         ]
 
@@ -286,7 +294,9 @@ def _apply_llm_output(question: ParsedQuestion, normalized_question) -> ParsedQu
     options = [
         ParsedOption(
             label=option.label.strip().upper(),
-            text=option.text.strip(),
+            text=_clean_option_text(
+                option.text.strip(), option.label, extra_labels=correct_answers
+            ),
             is_correct=option.label.strip().upper() in correct_answers,
             display_order=index,
         )
@@ -343,7 +353,9 @@ def _assemble_options(lines: list[str]) -> list[ParsedOption]:
                 options.append(
                     ParsedOption(
                         label=current_label,
-                        text=_join_text_parts(current_text_parts),
+                        text=_clean_option_text(
+                            _join_text_parts(current_text_parts), current_label
+                        ),
                         display_order=len(options) + 1,
                     )
                 )
@@ -358,7 +370,7 @@ def _assemble_options(lines: list[str]) -> list[ParsedOption]:
         options.append(
             ParsedOption(
                 label=current_label,
-                text=_join_text_parts(current_text_parts),
+                text=_clean_option_text(_join_text_parts(current_text_parts), current_label),
                 display_order=len(options) + 1,
             )
         )

@@ -1,28 +1,27 @@
-- State: FRONTEND_REACT_NEXT_QUIZ_REVIEW_IMPLEMENTED
-- Current phase: Minimal interactive quiz/review UI implemented after Alex feedback on `a8d479b`
-- Last update: 2026-04-25 14:23 UTC
+- State: PARSER_POLISH_COMPLETE_UI_NEXT
+- Current phase: Phase A parser/normalizer cleanup complete; ready for UI copy/reference polish
+- Last update: 2026-04-25 14:43 UTC
 
 ## Progress log
-- [x] Reviewed refined UI handoff docs for the calmer answer-first document review flow.
-- [x] Replaced `/documents/[id]` quality-card dashboard with a compact header summary: `{n} questions`, status, exam code, updated timestamp.
-- [x] Collapsed non-fatal document parser notes into `Parser notes`; parse failures still render as an error callout.
-- [x] Added `components/question-review.tsx` client island with local-only answer state, progress, filters, reset, and per-question details state.
-- [x] Questions now show neutral answer options before interaction and never reveal correctness up front.
-- [x] After selection, correct choices turn green with `Correct`; incorrect selected choices turn red with `Your answer`, and the correct choice turns green with `Correct answer`.
-- [x] Explanation and references are hidden in a disclosure until after answering, or immediately when options are missing.
-- [x] Added filters: `All`, `Unanswered`, `Correct`, `Incorrect`, `Needs review`.
-- [x] Added subtle parser chips/counts without restoring the noisy metrics grid.
-- [x] Kept `/practice` untouched in this slice; it already avoids DB writes on GET from prior implementation.
-- [x] Kept `.env`, parser/provider config, DB local files, and `var/debug/` untouched.
+- [x] Reviewed the current minimal quiz/review implementation and confirmed the three reported issues are split cleanly between data normalization and UI rendering/copy.
+- [x] Added a new top-level `PLAN.md` section: `0.2 Polish plan — parser cleanup + calmer review UI details`.
+- [x] Parser plan: use an `implementer` subagent first to remove community vote/final-answer suffixes from normalized option text, preserve `final_answer`, add Yes/No + A-D regression tests, include a non-mangling negative case, and run a local reparse/normalized-output smoke.
+- [x] UI plan: use `frontend.react-next` second to render references as clickable links, replace unexplained `Needs review` copy with `Review suggested`/`Check`, show concrete plain-English review reasons, and add one small collapsible help block without reintroducing noisy boxes.
+- [x] Reiterated constraints: no `.env`, secrets, provider config, OpenRouter/Azure credential changes, DB reset, destructive cleanup, or `var/debug/` edits; agents use default/session model, not OpenRouter.
+- [x] Implemented parser option-text cleanup for trailing ExamTopics/community-vote artifacts such as `Yes A (100%)`, `No B (100%)`, and answer-suffix variants like `No A (100%)`, while preserving `final_answer` / `is_correct`.
+- [x] Added parser regression coverage for Yes/No options, flattened A-D options, canonical wrapped options, and negative cases where percentages appear legitimately inside option prose.
+- [x] Kept LLM disabled for parser gates and did not call OpenRouter/Azure provider APIs.
 
 ## Verification
-```bash
-COREPACK_HOME=/home/node/.cache/corepack pnpm typecheck  # ✅
-COREPACK_HOME=/home/node/.cache/corepack pnpm test       # ✅ 3 files / 7 tests
-COREPACK_HOME=/home/node/.cache/corepack pnpm build      # ✅ exits 0; Next reports known ESLint plugin warning internally
-COREPACK_HOME=/home/node/.cache/corepack pnpm lint       # ⚠️ blocked by preexisting missing eslint-plugin-react-hooks
-```
+- `PATH="$HOME/.local/bin:$PATH" uv --directory parser run pytest tests/test_normalizer.py tests/test_canonical_pipeline.py` ✅ (15 passed)
+- `PATH="$HOME/.local/bin:$PATH" make parser-test` ✅ (50 passed)
+- `PATH="$HOME/.local/bin:$PATH" PARSER_LLM_NORMALIZATION_ENABLED=false make parser-run-legacy PDF=var/uploads/az_104_sample_5p.pdf` ✅ smoke job `az_104_sample_5p-fbe8c2f4393d-20260425T143906Z`; 15 questions, 10 final answers, zero `Yes/No <label> (%)` option-text matches.
+- `PATH="$HOME/.local/bin:$PATH" make parser-lint` ⚠️ ruff check passed, format check blocked by preexisting unformatted files outside this slice: `components/extractor/src/parser_extractor/azure_document_intelligence.py`, `tests/test_azure_document_intelligence_adapter.py`.
+
+## Recommended next steps
+1. Spawn `frontend.react-next` for clickable references and review-copy polish.
+2. Final gate after UI: parser tests, `pnpm test`, `pnpm typecheck`, `pnpm build`, and optional lint with known caveats.
 
 ## Known issues / reminders
-- `pnpm lint` remains blocked by missing `eslint-plugin-react-hooks` referenced through `eslint-config-next/core-web-vitals`; unchanged/preexisting.
-- Existing pre-slice dirty/untracked files remain present (`AGENTS.md`, docs handoff edits, `var/debug/`).
+- `pnpm lint` may remain blocked by the preexisting missing `eslint-plugin-react-hooks` dependency.
+- Existing pre-slice dirty/untracked files remain present (`AGENTS.md`, `var/debug/`); this planning pass did not touch them.

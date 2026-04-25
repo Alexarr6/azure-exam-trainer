@@ -60,6 +60,56 @@ def test_normalize_canonical_document_groups_wrapped_option_lines_and_filters_ch
     assert all("Community vote distribution" not in warning for warning in parsed.metrics.warnings)
 
 
+def test_normalize_canonical_document_strips_vote_suffixes_from_wrapped_options() -> None:
+    document = CanonicalDocument(
+        source_name="sample.pdf",
+        extractor=ExtractorDescriptor(name="azure_document_intelligence", version="0.1.0"),
+        pages=[
+            CanonicalPage(
+                page_number=1,
+                blocks=[
+                    _block(1, 0, "Question #1 Topic 1"),
+                    _block(1, 1, "Should you disable public access?"),
+                    _block(1, 2, "A. Yes A (100%)"),
+                    _block(1, 3, "B. No B (0%)"),
+                    _block(1, 4, "Answer: A"),
+                ],
+            )
+        ],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert [option.text for option in parsed.questions[0].options] == ["Yes", "No"]
+    assert parsed.questions[0].final_answer == "A"
+    assert parsed.questions[0].options[0].is_correct is True
+
+
+def test_normalize_canonical_document_keeps_non_trailing_percentage_option_text() -> None:
+    document = CanonicalDocument(
+        source_name="sample.pdf",
+        extractor=ExtractorDescriptor(name="azure_document_intelligence", version="0.1.0"),
+        pages=[
+            CanonicalPage(
+                page_number=1,
+                blocks=[
+                    _block(1, 0, "Question 9 Choose the correct storage statement."),
+                    _block(1, 1, "A. Tier A keeps 99.9% availability for standard workloads"),
+                    _block(1, 2, "B. Plan B supports 80% internal traffic by default"),
+                    _block(1, 3, "Answer: A"),
+                ],
+            )
+        ],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert parsed.questions[0].options[0].text == (
+        "Tier A keeps 99.9% availability for standard workloads"
+    )
+    assert parsed.questions[0].options[1].text == "Plan B supports 80% internal traffic by default"
+
+
 def test_normalize_canonical_document_filters_recurrent_chrome_and_handles_multipage_continuation() -> (
     None
 ):
