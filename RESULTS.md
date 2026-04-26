@@ -263,3 +263,24 @@ Implementada la Fase B del plan `0.2 Polish plan — parser cleanup + calmer rev
 ### Restricciones respetadas
 - No se tocó parser, `.env`, secretos, provider config, DB local ni `var/debug/`.
 - Explanation/references siguen ocultas hasta responder, salvo preguntas sin opciones.
+
+## Implementer addendum — 2026-04-26 duplicate fingerprint upload blocker
+
+Fixed the urgent `az_104_sample_10p.pdf` upload blocker at the source and at persistence.
+
+### Changes
+- Parser canonical segmentation now treats footer/date/page chrome like `/19/23, 8:47 AM` and standalone time fragments as chrome, not question starts.
+- Persistence now pre-deduplicates parse payload questions before Prisma writes:
+  - repeated no-option low-value pseudo-questions are skipped with document notes;
+  - non-low-value same-fingerprint collisions are preserved with deterministic collision fingerprints and a note;
+  - document `detectedCount`, `lowConfidenceCount`, and status reflect the persisted question set.
+- Added regressions for the footer/date chrome pattern and same-document duplicate fingerprint persistence behavior.
+
+### Verification
+- `PATH="$HOME/.local/bin:$PATH" uv --directory parser run pytest tests/test_normalizer.py tests/test_canonical_pipeline.py` ✅ (16 passed)
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm test` ✅ (3 files / 9 tests)
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm typecheck` ✅
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm build` ✅ (Next build exits 0; still reports the preexisting missing `eslint-plugin-react-hooks` lint integration warning)
+
+### Restrictions respected
+- No `.env`, secrets, provider config, OpenRouter/Azure credentials, DB reset/destructive cleanup, or `var/debug/` changes.

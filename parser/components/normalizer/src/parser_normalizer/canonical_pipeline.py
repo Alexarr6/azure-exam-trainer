@@ -38,6 +38,8 @@ CHROME_PATTERNS = [
     re.compile(r"(?i)^selected answer:?"),
     re.compile(r"(?i)^most voted"),
     re.compile(r"^\d+\/\d+$"),
+    re.compile(r"(?i)^\/?\d+\/\d+(?:\/\d+)?(?:,\s*\d{1,2}:\d{2}\s*(?:AM|PM)?)?$"),
+    re.compile(r"(?i)^\d{1,2}:\d{2}\s*(?:AM|PM)$"),
 ]
 
 
@@ -379,6 +381,8 @@ def _assemble_options(lines: list[str]) -> list[ParsedOption]:
 
 
 def _is_question_start(block: CanonicalBlock) -> bool:
+    if _is_known_chrome_text(block.text):
+        return False
     if block.role == "question_label":
         return True
     return QUESTION_START_RE.match(block.text.strip()) is not None
@@ -462,6 +466,11 @@ def _is_page_chrome(block: CanonicalBlock, recurrent_chrome: set[str]) -> bool:
     text = _normalize_block_text(block.text)
     if block.role in {"header", "footer"} and not _is_question_start(block):
         return True
-    return any(pattern.match(text) for pattern in CHROME_PATTERNS) or (
+    return _is_known_chrome_text(text) or (
         _normalize_recurrent_chrome_key(text) in recurrent_chrome
     )
+
+
+def _is_known_chrome_text(text: str) -> bool:
+    normalized = _normalize_block_text(text)
+    return any(pattern.match(normalized) for pattern in CHROME_PATTERNS)

@@ -158,6 +158,45 @@ def test_normalize_canonical_document_filters_recurrent_chrome_and_handles_multi
     )
 
 
+def test_normalize_canonical_document_filters_page_count_date_time_chrome() -> None:
+    document = CanonicalDocument(
+        source_name="az_104_sample_10p.pdf",
+        extractor=ExtractorDescriptor(name="azure_document_intelligence", version="0.1.0"),
+        pages=[
+            CanonicalPage(
+                page_number=1,
+                blocks=[
+                    _block(1, 0, "/19/23, 8:47 AM"),
+                    _block(1, 1, "Question 1 Which service should you use?"),
+                    _block(1, 2, "A. Azure Policy"),
+                    _block(1, 3, "B. Azure Monitor"),
+                    _block(1, 4, "Answer: B"),
+                ],
+            ),
+            CanonicalPage(
+                page_number=2,
+                blocks=[
+                    _block(2, 0, "/19/23, 8:47 AM"),
+                    _block(2, 1, "Question 2 Which identity feature should you configure?"),
+                    _block(2, 2, "A. Managed identity"),
+                    _block(2, 3, "B. Public IP address"),
+                    _block(2, 4, "Answer: A"),
+                ],
+            ),
+        ],
+    )
+
+    parsed = normalize_canonical_document(document)
+
+    assert parsed.metrics.question_count == 2
+    assert [question.question_text for question in parsed.questions] == [
+        "Which service should you use?",
+        "Which identity feature should you configure?",
+    ]
+    assert all("/19/23" not in question.question_text for question in parsed.questions)
+    assert all("/19/23" not in warning for warning in parsed.metrics.warnings)
+
+
 def test_normalize_canonical_document_accepts_real_world_question_markers() -> None:
     document = CanonicalDocument(
         source_name="sample.pdf",
