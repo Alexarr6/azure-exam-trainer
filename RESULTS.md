@@ -1,5 +1,37 @@
 # RESULTS.md
 
+## Frontend deterministic exam text formatting — 2026-04-26
+
+### Resumen de entrega
+Se mejoró la legibilidad de stems y explicaciones largos sin reescribir contenido: el frontend ahora renderiza patrones de examen de alta confianza como bloques/listas seguros y alinea mejor las opciones largas.
+
+### Cambios realizados
+- `components/question-review.tsx`
+  - añade helpers deterministas `normalizeExamTextInput`, `splitFlattenedExamText` y `formatExamText`.
+  - renderiza pregunta y explicación con `FormattedExamText`, usando solo nodos React escapados; sin markdown, HTML crudo, LLM ni contenido inventado.
+  - divide marcadores seguros (`Requirement 1:`, `Statement 1:`, `Box 1:`, `Step 1:`, `Task 1:`), bullets explícitos y listas con punto y coma solo cuando hay una etiqueta clara.
+  - añade clases explícitas para label/texto de opciones.
+- `components/ui.tsx`
+  - alinea el `OptionList` compartido con las mismas clases de label/texto para no regredir previews.
+- `app/globals.css`
+  - añade estilos `.formatted-text` / `.formatted-list`.
+  - fija la columna de label de opciones a `2rem`, fuerza wrapping de textos largos y mueve el badge de estado debajo del texto en anchuras medias/pequeñas.
+  - mejora wrapping de detalles, explicaciones y referencias dentro del disclosure.
+- `tests/exam-text-formatting.test.ts`
+  - cubre splitting de marcadores flattened, preservación de newlines, bullets explícitos y listas con punto y coma etiquetadas vs prosa normal.
+
+### Verificación ejecutada
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm exec vitest run tests/exam-text-formatting.test.ts` ✅ (5 tests)
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm typecheck` ✅
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm test` ✅ (4 files / 14 tests)
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm build` ✅; Next build terminó con código 0 y mantiene el warning preexistente de `eslint-plugin-react-hooks` faltante durante lint interno.
+
+### Restricciones respetadas
+- No se tocó `.env`, secretos, provider config, OpenRouter/Azure credentials, parser, DB ni `var/debug/`.
+- No se usó HTML crudo, markdown parser, LLM ni llamadas externas.
+
+---
+
 ## Parser/normalizer option vote-suffix cleanup — 2026-04-25
 
 ### Resumen de entrega

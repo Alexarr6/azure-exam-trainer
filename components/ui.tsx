@@ -202,8 +202,8 @@ export function OptionList({ options, variant = 'review' }: { options: OptionLik
     <ul className="option-list">
       {options.map((option) => (
         <li key={option.id} className={option.isCorrect && variant === 'review' ? 'option option-correct' : 'option'}>
-          <strong>{option.label}.</strong>
-          <span>{option.text}</span>
+          <strong className="answer-option-label">{option.label}.</strong>
+          <span className="answer-option-text">{option.text}</span>
           {option.isCorrect && variant === 'review' ? <StatusBadge label="Correct answer" variant="success" /> : null}
         </li>
       ))}
