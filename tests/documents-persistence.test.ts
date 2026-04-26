@@ -7,9 +7,11 @@ import type { PrismaClient } from '@prisma/client';
 import type { ParseDocumentPayload } from '@/lib/contracts';
 
 type PersistParsedDocument = typeof import('@/lib/documents')['persistParsedDocument'];
+type PersistParseFailure = typeof import('@/lib/documents')['persistParseFailure'];
 
 let prisma: PrismaClient;
 let persistParsedDocument: PersistParsedDocument;
+let persistParseFailure: PersistParseFailure;
 let tempDir: string;
 
 function payload(questions: ParseDocumentPayload['questions']): ParseDocumentPayload {
@@ -59,7 +61,7 @@ beforeAll(async () => {
   });
 
   ({ prisma } = await import('@/lib/prisma'));
-  ({ persistParsedDocument } = await import('@/lib/documents'));
+  ({ persistParsedDocument, persistParseFailure } = await import('@/lib/documents'));
 });
 
 afterAll(async () => {
@@ -166,6 +168,79 @@ describe('persistParsedDocument', () => {
     expect(allPersistedOptionText).not.toContain('Azure Functions');
   });
 
+  it('persists parser confidence reasons for review diagnostics', async () => {
+    const documentInput = {
+      title: 'AZ-900 confidence reasons test',
+      examCode: 'AZ-900',
+      fileName: 'az-900-confidence.pdf',
+      filePath: 'var/uploads/az-900-confidence.pdf',
+      sha256: 'confidence-reasons-sha256',
+    };
+
+    await persistParsedDocument({
+      ...documentInput,
+      payload: payload([
+        question({
+          confidenceReasons: [
+            {
+              code: 'answer_inferred_from_block',
+              message: 'Answer was inferred from a nearby answer block.',
+              severity: 'warning',
+              pageNumber: 1,
+            },
+          ],
+          needsReview: true,
+        }),
+      ]),
+    });
+
+    const persisted = await prisma.question.findFirstOrThrow({
+      where: { document: { sha256: documentInput.sha256 } },
+    });
+
+    expect(persisted.confidenceReasons).toEqual([
+      {
+        code: 'answer_inferred_from_block',
+        message: 'Answer was inferred from a nearby answer block.',
+        severity: 'warning',
+        pageNumber: 1,
+      },
+    ]);
+  });
+
+  it('clears stale questions and options when reparsing fails for an existing document', async () => {
+    const documentInput = {
+      title: 'AZ-900 parse failure cleanup test',
+      examCode: 'AZ-900',
+      fileName: 'az-900-failure.pdf',
+      filePath: 'var/uploads/az-900-failure.pdf',
+      sha256: 'parse-failure-cleanup-sha256',
+    };
+
+    const parsed = await persistParsedDocument({
+      ...documentInput,
+      payload: payload([question({ sourceOrdinal: 1 })]),
+    });
+
+    await persistParseFailure({
+      ...documentInput,
+      title: 'AZ-900 parse failure cleanup test failed',
+      notes: 'Parser crashed during extraction.',
+    });
+
+    const failed = await prisma.document.findUniqueOrThrow({
+      where: { sha256: documentInput.sha256 },
+      include: { questions: { include: { options: true } } },
+    });
+
+    expect(failed.id).toBe(parsed.id);
+    expect(failed.status).toBe('parse_failed');
+    expect(failed.detectedCount).toBe(0);
+    expect(failed.lowConfidenceCount).toBe(0);
+    expect(failed.parserVersion).toBeNull();
+    expect(failed.questions).toHaveLength(0);
+  });
+
   it('skips repeated low-value no-option questions with duplicate fingerprints', async () => {
     const documentInput = {
       title: 'AZ-104 footer duplicate test',
@@ -239,5 +314,47 @@ describe('persistParsedDocument', () => {
     expect(persisted.questions).toHaveLength(2);
     expect(new Set(persisted.questions.map((persistedQuestion) => persistedQuestion.fingerprint)).size).toBe(2);
     expect(persisted.notes).toContain('Preserved fingerprint collision at ordinal 2');
+  });
+
+  it('preserves repeated no-option question text when it is not recognized as chrome', async () => {
+    const documentInput = {
+      title: 'AZ-104 repeated stem test',
+      examCode: 'AZ-104',
+      fileName: 'az-104-repeated-stem.pdf',
+      filePath: 'var/uploads/az-104-repeated-stem.pdf',
+      sha256: 'duplicate-real-no-option-question-sha256',
+    };
+
+    await persistParsedDocument({
+      ...documentInput,
+      payload: payload([
+        question({
+          sourceOrdinal: 1,
+          questionText: 'Which Azure service should you use for this requirement?',
+          options: [],
+          finalAnswer: null,
+          explanation: null,
+          needsReview: true,
+        }),
+        question({
+          sourceOrdinal: 2,
+          questionText: 'Which Azure service should you use for this requirement?',
+          options: [],
+          finalAnswer: null,
+          explanation: null,
+          needsReview: true,
+        }),
+      ]),
+    });
+
+    const persisted = await prisma.document.findUniqueOrThrow({
+      where: { sha256: documentInput.sha256 },
+      include: { questions: { orderBy: { sourceOrdinal: 'asc' } } },
+    });
+
+    expect(persisted.detectedCount).toBe(2);
+    expect(persisted.questions).toHaveLength(2);
+    expect(persisted.notes).toContain('Preserved fingerprint collision at ordinal 2');
+    expect(persisted.notes).not.toContain('Skipped duplicate low-value question');
   });
 });

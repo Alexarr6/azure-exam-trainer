@@ -21,6 +21,13 @@ type OptionLike = {
   isCorrect: boolean;
 };
 
+export type ConfidenceReasonLike = {
+  code: string;
+  message: string;
+  severity?: 'info' | 'warning' | 'error';
+  pageNumber?: number;
+};
+
 export type QuestionLike = {
   id: string;
   sourcePage: number | null;
@@ -30,6 +37,7 @@ export type QuestionLike = {
   finalAnswer: string | null;
   referencesRaw: string | null;
   references: unknown;
+  confidenceReasons?: ConfidenceReasonLike[] | unknown;
   parseConfidence: number;
   needsReview: boolean;
   reviewStatus: string;

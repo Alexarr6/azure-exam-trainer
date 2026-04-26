@@ -45,6 +45,7 @@ model Question {
   finalAnswer       String?
   referencesRaw     String?
   references        Json?
+  confidenceReasons Json?
   parseConfidence   Float       @default(0)
   needsReview       Boolean     @default(true)
   reviewStatus      String      @default("needs_review")

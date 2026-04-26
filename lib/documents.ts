@@ -96,6 +96,7 @@ export async function persistParsedDocument(input: DocumentBaseInput & {
           finalAnswer: question.finalAnswer ?? null,
           referencesRaw: question.references.join('\n') || null,
           references: question.references as Prisma.InputJsonValue,
+          confidenceReasons: question.confidenceReasons as Prisma.InputJsonValue,
           parseConfidence: question.parseConfidence,
           needsReview: question.needsReview,
           reviewStatus: question.needsReview ? 'needs_review' : 'approved',
@@ -187,11 +188,14 @@ function findDuplicateLowValueFingerprints(questions: NormalizedQuestion[]) {
         }
 
         const [firstQuestion] = groupedQuestions;
-        return groupedQuestions.every(
-          (question) =>
-            question.options.length === 0 &&
-            normalizeDuplicateText(question.questionText) ===
-              normalizeDuplicateText(firstQuestion.questionText),
+        return (
+          isLowValuePseudoQuestion(firstQuestion.questionText) &&
+          groupedQuestions.every(
+            (question) =>
+              question.options.length === 0 &&
+              normalizeDuplicateText(question.questionText) ===
+                normalizeDuplicateText(firstQuestion.questionText),
+          )
         );
       })
       .map(([fingerprint]) => fingerprint),
@@ -202,37 +206,57 @@ function normalizeDuplicateText(text: string) {
   return text.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-export async function persistParseFailure(input: DocumentBaseInput & { notes: string }) {
-  const existing = await prisma.document.findUnique({ where: { sha256: input.sha256 } });
+function isLowValuePseudoQuestion(text: string) {
+  const normalized = normalizeDuplicateText(text);
 
-  if (existing) {
-    return prisma.document.update({
-      where: { id: existing.id },
+  return [
+    /^\/?(?:\d{1,2}\/){1,2}\d{2,4},?\s+\d{1,2}:\d{2}\s*(?:am|pm)?$/i,
+    /^page\s+\d+\s+(?:of|\/)\s+\d+$/i,
+    /^\d+\s+(?:of|\/)\s+\d+$/i,
+    /^(?:examtopics|certification|actualtests|passnexam)\b/i,
+  ].some((pattern) => pattern.test(normalized));
+}
+
+export async function persistParseFailure(input: DocumentBaseInput & { notes: string }) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.document.findUnique({ where: { sha256: input.sha256 } });
+
+    if (existing) {
+      const document = await tx.document.update({
+        where: { id: existing.id },
+        data: {
+          title: input.title,
+          examCode: input.examCode,
+          fileName: input.fileName,
+          filePath: input.filePath,
+          status: DocumentStatus.parse_failed,
+          notes: input.notes,
+          parserVersion: null,
+          pageCount: null,
+          detectedCount: 0,
+          lowConfidenceCount: 0,
+        },
+      });
+
+      await tx.option.deleteMany({
+        where: { question: { documentId: document.id } },
+      });
+      await tx.question.deleteMany({ where: { documentId: document.id } });
+
+      return document;
+    }
+
+    return tx.document.create({
       data: {
         title: input.title,
         examCode: input.examCode,
         fileName: input.fileName,
         filePath: input.filePath,
+        sha256: input.sha256,
         status: DocumentStatus.parse_failed,
         notes: input.notes,
-        parserVersion: null,
-        pageCount: null,
-        detectedCount: 0,
-        lowConfidenceCount: 0,
       },
     });
-  }
-
-  return prisma.document.create({
-    data: {
-      title: input.title,
-      examCode: input.examCode,
-      fileName: input.fileName,
-      filePath: input.filePath,
-      sha256: input.sha256,
-      status: DocumentStatus.parse_failed,
-      notes: input.notes,
-    },
   });
 }
 

@@ -1,5 +1,30 @@
 # RESULTS.md
 
+## Backend/tooling persistence hardening — 2026-04-26
+
+### Resumen de entrega
+Se cerró el slice backend/tooling del audit 0.3: lint queda desbloqueado, pytest/ruff dejan de depender del entorno local, la persistencia limpia snapshots fallidos y se guardan razones explícitas de confianza del parser.
+
+### Cambios realizados
+- Añadido `eslint-plugin-react-hooks` como dev dependency para satisfacer `eslint-config-next/core-web-vitals`.
+- Ruff format aplicado solo a `parser/components/extractor/src/parser_extractor/azure_document_intelligence.py` y `parser/tests/test_azure_document_intelligence_adapter.py`.
+- `parser/tests/test_settings.py` ahora usa `_env_file=None` en pruebas de defaults/validación/redacción, sin cambiar `get_parser_settings()` ni runtime `.env`.
+- `persistParseFailure()` ahora es transaccional y borra preguntas/opciones antiguas del documento antes de marcar `parse_failed`.
+- El guardrail de duplicados solo descarta pseudo-preguntas duplicadas que encajan en patrones explícitos de chrome/noise; duplicados reales se preservan con fingerprint de colisión.
+- `Question.confidenceReasons` se añadió a Prisma como JSON, se persiste desde el payload y el tipo UI puede transportar esas razones.
+- `docs/DATA_CONTRACT.md` actualizado con persistence snapshot, duplicate guardrail y `confidenceReasons`.
+
+### Verificación ejecutada
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm lint` ✅
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm typecheck` ✅
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm test` ✅ (4 files / 17 tests)
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm build` ✅
+- `PATH="$HOME/.local/bin:$PATH" uv --directory parser run pytest` ✅ (51 passed, 1 preexisting warning)
+- `PATH="$HOME/.local/bin:$PATH" uv --directory parser run ruff check .` ✅
+- `PATH="$HOME/.local/bin:$PATH" uv --directory parser run ruff format --check .` ✅
+
+---
+
 ## Frontend deterministic exam text formatting — 2026-04-26
 
 ### Resumen de entrega

@@ -78,6 +78,7 @@ Current app-facing normalized question contract remains valid and reusable:
 - `explanation`
 - `references[]`
 - `parseConfidence`
+- `confidenceReasons[]`
 - `needsReview`
 - `topic`
 
@@ -166,10 +167,15 @@ The reboot adds an upstream backbone before that payload, rather than replacing 
 ## Idempotency strategy
 - Documents are keyed by PDF `sha256`.
 - Questions are keyed by `(documentId, fingerprint)` where fingerprint derives from normalized question text plus option texts.
+- Reparse persistence is snapshot-based: successful reparses replace all prior questions/options for the document, and parse failures clear stale child rows before marking the document `parse_failed`.
+- Duplicate low-value pseudo-questions are skipped only when they match explicit chrome/noise patterns, such as repeated date/time footers like `/19/23, 8:47 AM`; real duplicate stems are preserved with deterministic collision fingerprints.
 - Parse jobs and artifacts are keyed separately so multiple parser runs can be audited without duplicating document rows.
 
-## Explicit out of scope for Phase 1
-- full Azure Document Intelligence integration
-- OCR execution
-- LLM fallback
-- frontend review UX expansion
+## App persistence notes
+- `Question.confidenceReasons` persists parser-supplied review diagnostics as JSON alongside `parseConfidence`.
+- The interactive review UI can prefer these explicit parser reasons while keeping generic fallback warnings for older rows or parser payloads.
+
+## Still out of scope / guarded for this phase
+- production OCR execution as a default path
+- unbounded LLM rewriting or multi-question generation
+- committing local parser/debug artifacts, PDFs, credentials, provider secrets, or DB reset/cleanup changes

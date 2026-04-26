@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
-import { EmptyState, StatusBadge, WarningChip, getQuestionWarnings, prettifyStatus, type QuestionLike, type QuestionWarning } from '@/components/ui';
+import { EmptyState, StatusBadge, WarningChip, getQuestionWarnings, prettifyStatus, type ConfidenceReasonLike, type QuestionLike, type QuestionWarning } from '@/components/ui';
 
 type FilterId = 'all' | 'unanswered' | 'correct' | 'incorrect' | 'needs-review';
 
@@ -203,6 +203,11 @@ function getChipWarnings(question: QuestionLike) {
 }
 
 function getReviewReasons(question: QuestionLike) {
+  const parserReasons = getParserConfidenceReasons(question);
+  if (parserReasons.length > 0) {
+    return parserReasons;
+  }
+
   const warnings = getQuestionWarnings(question);
   const reasons: string[] = [];
 
@@ -224,6 +229,24 @@ function getReviewReasons(question: QuestionLike) {
   }
 
   return Array.from(new Set(reasons));
+}
+
+function getParserConfidenceReasons(question: QuestionLike) {
+  if (!Array.isArray(question.confidenceReasons)) {
+    return [];
+  }
+
+  return question.confidenceReasons
+    .filter((reason): reason is ConfidenceReasonLike =>
+      Boolean(
+        reason &&
+          typeof reason === 'object' &&
+          'message' in reason &&
+          typeof reason.message === 'string' &&
+          reason.message.trim(),
+      ),
+    )
+    .map((reason) => reason.message.trim());
 }
 
 function matchesFilter(question: QuestionLike, selectedOptionId: string | undefined, filter: FilterId) {
