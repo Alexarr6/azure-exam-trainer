@@ -429,6 +429,22 @@ input[type='file'] {
   cursor: pointer;
 }
 .answer-option:hover { border-color: var(--color-primary); background: #eff6ff; }
+.answer-option:disabled {
+  cursor: default;
+}
+.answer-option:disabled:hover {
+  border-color: var(--color-border);
+  background: var(--color-surface-muted);
+}
+.answer-option-selected-correct:disabled:hover,
+.answer-option-correct-answer:disabled:hover {
+  border-color: var(--color-success-border);
+  background: var(--color-success-bg);
+}
+.answer-option-selected-incorrect:disabled:hover {
+  border-color: var(--color-error-border);
+  background: var(--color-error-bg);
+}
 .answer-option-selected-correct,
 .answer-option-correct-answer,
 .answer-option-selected-correct:hover,

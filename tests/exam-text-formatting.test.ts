@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatExamText, splitFlattenedExamText } from '@/components/question-review';
+import { formatExamText, splitFlattenedExamText } from '@/components/exam-text';
 
 describe('formatExamText', () => {
   it('splits high-confidence flattened exam markers into list items without rewriting text', () => {

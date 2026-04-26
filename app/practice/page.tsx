@@ -71,7 +71,7 @@ export default async function PracticePage({ searchParams }: { searchParams?: Pr
 
           <div className="metrics-grid">
             <MetricCard label="Questions available" value={questions.length} variant={questions.length > 0 ? 'success' : 'error'} />
-            <MetricCard label="Needs review" value={stats.reviewNeeded} variant={stats.reviewNeeded > 0 ? 'warning' : 'success'} />
+            <MetricCard label="Review suggested" value={stats.reviewNeeded} variant={stats.reviewNeeded > 0 ? 'warning' : 'success'} />
             <MetricCard label="Missing answers" value={stats.missingAnswers} variant={stats.missingAnswers > 0 ? 'error' : 'success'} />
             <MetricCard label="Low-confidence stored" value={activeDocument.lowConfidenceCount} variant={activeDocument.lowConfidenceCount > 0 ? 'warning' : 'success'} />
           </div>

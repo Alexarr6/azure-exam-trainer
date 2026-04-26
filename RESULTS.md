@@ -341,3 +341,25 @@ Fixed the urgent `az_104_sample_10p.pdf` upload blocker at the source and at per
 
 ### Restrictions respected
 - No `.env`, secrets, provider config, OpenRouter/Azure credentials, DB reset/destructive cleanup, or `var/debug/` changes.
+
+---
+
+## Frontend React/Next addendum — 2026-04-26 shared formatter + review copy alignment
+
+### Summary
+- Extracted deterministic exam text formatting and URL linkification into `components/exam-text.tsx` for reuse across review and preview surfaces.
+- Reused `FormattedExamText` in `QuestionCard`/practice previews and detail explanations so long Azure stems no longer fall back to single-paragraph rendering.
+- Replaced remaining app-facing `Needs review` copy with `Review suggested` / `Questions to check` language.
+- Fixed the home review metric double-count by separating low-confidence question count from document review-status count.
+- Improved answer button accessibility with option text/result labels and locked disabled state after an answer is selected.
+- Surfaced persisted `confidenceReasons` through the existing small review-reason disclosure when present.
+
+### Verification
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm exec vitest run tests/exam-text-formatting.test.ts` ✅ (5 tests)
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm lint` ✅
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm typecheck` ✅
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm test` ✅ (4 files / 17 tests)
+- `COREPACK_HOME=/home/node/.cache/corepack pnpm build` ✅
+
+### Scope notes
+- No parser, `.env`, secrets, provider config, OpenRouter/Azure credentials, Prisma migrations, DB reset/destructive cleanup, or `var/debug/` changes.

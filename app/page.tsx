@@ -5,10 +5,8 @@ import { listDocuments } from '@/lib/documents';
 export default async function HomePage() {
   const documents = await listDocuments();
   const parsedQuestions = documents.reduce((total, document) => total + document.detectedCount, 0);
-  const needsReview = documents.reduce(
-    (total, document) => total + document.lowConfidenceCount + (document.status === 'needs_review' ? 1 : 0),
-    0,
-  );
+  const questionsToCheck = documents.reduce((total, document) => total + document.lowConfidenceCount, 0);
+  const documentsToCheck = documents.filter((document) => document.status === 'needs_review').length;
   const latest = documents[0];
 
   return (
@@ -22,7 +20,8 @@ export default async function HomePage() {
       <section className="metrics-grid" aria-label="Document inventory summary">
         <MetricCard label="Total documents" value={documents.length} hint="PDFs saved locally" />
         <MetricCard label="Parsed questions" value={parsedQuestions} hint="Detected across documents" variant="success" />
-        <MetricCard label="Needs review" value={needsReview} hint="Low-confidence or review status" variant={needsReview > 0 ? 'warning' : 'success'} />
+        <MetricCard label="Questions to check" value={questionsToCheck} hint="Low-confidence questions only" variant={questionsToCheck > 0 ? 'warning' : 'success'} />
+        <MetricCard label="Documents to check" value={documentsToCheck} hint="Documents marked review suggested" variant={documentsToCheck > 0 ? 'warning' : 'success'} />
         <MetricCard label="Latest parse" value={latest ? latest.status.replaceAll('_', ' ') : 'None'} hint={latest ? latest.title : 'Upload a PDF to start'} />
       </section>
 

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { FormattedExamText, LinkifiedText } from '@/components/exam-text';
 
 type Variant = 'neutral' | 'success' | 'warning' | 'error' | 'info';
 
@@ -85,7 +86,7 @@ function referencesMissing(question: QuestionLike) {
 export function getQuestionWarnings(question: QuestionLike): QuestionWarning[] {
   const warnings: QuestionWarning[] = [];
   if (question.parseConfidence < 0.8) warnings.push({ label: 'Low confidence', variant: question.parseConfidence < 0.6 ? 'error' : 'warning' });
-  if (question.needsReview || question.reviewStatus !== 'approved') warnings.push({ label: 'Needs review', variant: 'warning' });
+  if (question.needsReview || question.reviewStatus !== 'approved') warnings.push({ label: 'Review suggested', variant: 'warning' });
   if (!question.finalAnswer?.trim()) warnings.push({ label: 'Missing answer', variant: 'error' });
   if (question.options.length === 0) warnings.push({ label: 'Missing options', variant: 'error' });
   if (!question.explanation?.trim()) warnings.push({ label: 'Missing explanation', variant: 'warning' });
@@ -239,7 +240,9 @@ export function QuestionCard({ question, preview = false }: { question: Question
         </div>
       ) : null}
 
-      <p className="question-text">{text}</p>
+      <div className="question-text">
+        <FormattedExamText text={text} />
+      </div>
       <OptionList options={question.options} variant={preview ? 'preview' : 'review'} />
 
       {!preview ? (
@@ -250,11 +253,11 @@ export function QuestionCard({ question, preview = false }: { question: Question
           </div>
           <div className="detail-panel">
             <h4>Explanation</h4>
-            <p>{question.explanation ?? 'Explanation missing'}</p>
+            <FormattedExamText text={question.explanation} fallback="Explanation missing" />
           </div>
           <div className="detail-panel">
             <h4>References</h4>
-            <p>{question.referencesRaw ?? 'References missing'}</p>
+            <p>{question.referencesRaw ? <LinkifiedText text={question.referencesRaw} /> : 'References missing'}</p>
           </div>
         </div>
       ) : null}
