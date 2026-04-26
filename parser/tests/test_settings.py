@@ -7,6 +7,7 @@ def test_parser_settings_load_expected_defaults() -> None:
     settings = ParserSettings(
         PARSER_OUTPUT_ROOT="var/parser",
         PARSER_ACTIVE_EXTRACTOR="legacy_pymupdf_text",
+        _env_file=None,
     )
 
     assert settings.parser_output_root == "var/parser"
@@ -27,13 +28,14 @@ def test_parser_settings_reject_invalid_retry_and_timeout_bounds(
     field_name: str, value: int
 ) -> None:
     with pytest.raises(ValueError):
-        ParserSettings(**{field_name: value})
+        ParserSettings(_env_file=None, **{field_name: value})
 
 
 def test_parser_settings_redacted_debug_metadata_masks_secrets() -> None:
     settings = ParserSettings(
         OPENROUTER_API_KEY="secret-openrouter-token",
         AZURE_DOCUMENT_INTELLIGENCE_API_KEY="secret-azure-token",
+        _env_file=None,
     )
 
     metadata = settings.redacted_debug_metadata()

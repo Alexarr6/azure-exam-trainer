@@ -96,9 +96,9 @@ class HttpAzureDocumentIntelligenceClient:
         )
         try:
             with request.urlopen(req, timeout=self.timeout_seconds) as response:
-                operation_location = response.headers.get("operation-location") or response.headers.get(
-                    "Operation-Location"
-                )
+                operation_location = response.headers.get(
+                    "operation-location"
+                ) or response.headers.get("Operation-Location")
                 initial_payload = self._load_json_response(response)
         except error.HTTPError as exc:  # pragma: no cover - exercised indirectly via adapter errors
             detail = exc.read().decode("utf-8", errors="replace")
@@ -117,7 +117,10 @@ class HttpAzureDocumentIntelligenceClient:
                 f"Azure DI analyze request returned unexpected initial status: {initial_status}"
             )
 
-        last_payload = initial_payload or {"status": "running", "operationLocation": operation_location}
+        last_payload = initial_payload or {
+            "status": "running",
+            "operationLocation": operation_location,
+        }
         for attempt in range(1, self.max_poll_attempts + 1):
             if attempt > 1:
                 time.sleep(self.poll_interval_seconds)

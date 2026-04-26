@@ -32,7 +32,9 @@ def load_fixture(name: str = "layout_response.json") -> dict:
 
 
 class FakeHttpResponse:
-    def __init__(self, *, payload: dict | None = None, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, *, payload: dict | None = None, headers: dict[str, str] | None = None
+    ) -> None:
         self.payload = payload if payload is not None else {}
         self.headers = headers or {}
 
@@ -127,7 +129,9 @@ def test_http_client_polls_until_succeeded(monkeypatch: pytest.MonkeyPatch, tmp_
         calls.append((req.get_method(), req.full_url))
         return next(responses)
 
-    monkeypatch.setattr("parser_extractor.azure_document_intelligence.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        "parser_extractor.azure_document_intelligence.request.urlopen", fake_urlopen
+    )
     monkeypatch.setattr("parser_extractor.azure_document_intelligence.time.sleep", lambda _: None)
 
     client = HttpAzureDocumentIntelligenceClient(
@@ -156,7 +160,9 @@ def test_http_client_polls_until_succeeded(monkeypatch: pytest.MonkeyPatch, tmp_
     ]
 
 
-def test_http_client_raises_on_failed_operation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_http_client_raises_on_failed_operation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     input_pdf = tmp_path / "sample.pdf"
     input_pdf.write_bytes(b"%PDF-1.4\n%stub\n")
     operation_url = "https://example.cognitiveservices.azure.com/operations/failed"
@@ -178,7 +184,9 @@ def test_http_client_raises_on_failed_operation(monkeypatch: pytest.MonkeyPatch,
     def fake_urlopen(req, timeout: int):
         return next(responses)
 
-    monkeypatch.setattr("parser_extractor.azure_document_intelligence.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        "parser_extractor.azure_document_intelligence.request.urlopen", fake_urlopen
+    )
     monkeypatch.setattr("parser_extractor.azure_document_intelligence.time.sleep", lambda _: None)
 
     client = HttpAzureDocumentIntelligenceClient(
@@ -189,7 +197,9 @@ def test_http_client_raises_on_failed_operation(monkeypatch: pytest.MonkeyPatch,
         max_poll_attempts=2,
     )
 
-    with pytest.raises(RuntimeError, match="Azure DI operation failed \(InvalidRequest: Broken PDF\)"):
+    with pytest.raises(
+        RuntimeError, match="Azure DI operation failed \(InvalidRequest: Broken PDF\)"
+    ):
         client.analyze_document(
             file_path=str(input_pdf),
             model_id="prebuilt-layout",
@@ -197,7 +207,9 @@ def test_http_client_raises_on_failed_operation(monkeypatch: pytest.MonkeyPatch,
         )
 
 
-def test_http_client_raises_on_poll_timeout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_http_client_raises_on_poll_timeout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     input_pdf = tmp_path / "sample.pdf"
     input_pdf.write_bytes(b"%PDF-1.4\n%stub\n")
     operation_url = "https://example.cognitiveservices.azure.com/operations/slow"
@@ -215,7 +227,9 @@ def test_http_client_raises_on_poll_timeout(monkeypatch: pytest.MonkeyPatch, tmp
     def fake_urlopen(req, timeout: int):
         return next(responses)
 
-    monkeypatch.setattr("parser_extractor.azure_document_intelligence.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        "parser_extractor.azure_document_intelligence.request.urlopen", fake_urlopen
+    )
     monkeypatch.setattr("parser_extractor.azure_document_intelligence.time.sleep", lambda _: None)
 
     client = HttpAzureDocumentIntelligenceClient(
@@ -226,7 +240,9 @@ def test_http_client_raises_on_poll_timeout(monkeypatch: pytest.MonkeyPatch, tmp
         max_poll_attempts=2,
     )
 
-    with pytest.raises(RuntimeError, match="Azure DI poll timed out before reaching succeeded status"):
+    with pytest.raises(
+        RuntimeError, match="Azure DI poll timed out before reaching succeeded status"
+    ):
         client.analyze_document(
             file_path=str(input_pdf),
             model_id="prebuilt-layout",
