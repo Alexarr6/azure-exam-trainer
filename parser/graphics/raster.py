@@ -137,6 +137,9 @@ class Raster:
 
     @cached_property
     def components(self):
+        return self.connected(DARK)
+
+    def connected(self, ink):
         """Label 8-connected ink by joining neighboring row spans with bounded work."""
         parents = []
         boxes = []
@@ -151,7 +154,7 @@ class Raster:
         for y in range(self.h):
             runs = []
             offset = 0
-            for match in DARK.finditer(self.gray, y * self.w, (y + 1) * self.w):
+            for match in ink.finditer(self.gray, y * self.w, (y + 1) * self.w):
                 left, right = match.start() - y * self.w, match.end() - y * self.w
                 while offset < len(previous) and previous[offset][1] < left:
                     offset += 1

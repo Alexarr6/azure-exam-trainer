@@ -269,3 +269,88 @@ def test_exact_answer_still_requires_shared_case_context(tmp_path):
     make_exercise(path, sheet(), sheet([[1], [0], [0]]), "HOTSPOT - Case study. Read the report.")
     q = study.parse(str(path))["questions"][0]
     assert q["needsReview"] and not q["activity"]["keys"]
+
+
+def compact_lists(keys=(), *, broken=False, extra=False, header=True, compression=False):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=565, height=386)
+        for i, words in enumerate([["Blue", "Green", "Red"], ["Week", "Decade", "Month", "Year"]]):
+            x = 132 - i * 36
+            y = 52 + i * 161
+            width = 186 + i * 110
+            if header:
+                page.draw_rect((x, y - 28, x + width, y), fill=(0.87,) * 3, color=(0.6,) * 3)
+                page.draw_polyline(
+                    [(x + width - 18, y - 19), (x + width - 4, y - 19), (x + width - 11, y - 8)],
+                    color=(0,) * 3,
+                    fill=(0,) * 3,
+                )
+            for j, word in enumerate(words):
+                r = (x, y, x + width, y + 26)
+                if i < len(keys) and j in keys[i]:
+                    page.draw_rect(r, color=None, fill=(0.76, 0.92, 0.72))
+                if j and not (i == 0 and broken):
+                    page.draw_line(
+                        (x, y), (x + width, y), color=(0.86 if i == 0 else 0.58,) * 3, width=1.6
+                    )
+                page.insert_text((x + 7, y + 18), word, fontsize=14)
+                y += 26
+            page.draw_rect((x, y - 26 * len(words), x + width, y), color=(0.15,) * 3, width=1.6)
+        if extra:
+            page.draw_rect((377, 81, 551, 103), color=None, fill=(1, 0.76, 0.55))
+        pix = page.get_pixmap()
+        return Raster(pymupdf.Pixmap(pix.tobytes("jpg", jpg_quality=84)) if compression else pix)
+
+
+@pytest.mark.parametrize("compression", [True, False])
+def test_keep_all_dropdowns_and_exclude_header_arrows(compression):
+    result = menus(
+        compact_lists(compression=compression), compact_lists([[2], [1]], compression=compression)
+    )
+    assert result and [len(row) for row in result["slots"]] == [3, 4]
+    assert result["keys"] == [2, 1]
+
+
+def test_an_extra_unexplained_highlight_disables_automatic_grading():
+    result = menus(compact_lists(header=False), compact_lists([[2], [1]], header=False, extra=True))
+    assert not result or not result["keys"]
+
+
+def test_a_partial_list_is_not_a_complete_exercise():
+    result = menus(compact_lists(broken=True), compact_lists([[2], [1]], broken=True))
+    assert not result or not result["keys"]
+
+
+def pale_deck(keys=(), *, omit_border=False):
+    words = ["Morning", "Nightfall", "Autumn", "Daylight"]
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=620, height=340)
+        for col, labels in enumerate([range(4), keys]):
+            x = 24 + col * 295
+            page.insert_text((x, 28), "Deck" if not col else "Parts", fontsize=14)
+            for idx, token in enumerate(labels):
+                y = 52 + 61 * idx
+                if idx == 0 and col == 1:
+                    if not omit_border:
+                        page.draw_rect((x, y, x + 235, y + 47), color=(0.89,) * 3, width=1.6)
+                else:
+                    page.draw_rect((x, y, x + 235, y + 47), color=(0.44, 0.65, 0.82), width=1.8)
+                page.insert_text((x + 8, y + 28), words[token], fontsize=14)
+        return Raster(page.get_pixmap())
+
+
+def test_complete_sequence_with_a_pale_first_card():
+    source = pale_deck()
+    solved = pale_deck([2, 0, 3, 1])
+    result = cards(source, solved, "Arrange in order.")
+    assert result and result["keys"] == [2, 0, 3, 1]
+
+
+def test_a_missing_box_cannot_silently_drop_a_step():
+    result = cards(pale_deck(), pale_deck([2, 0, 3, 1], omit_border=True), "Arrange in order.")
+    assert not result or not result["keys"]
+
+
+def test_printed_card_count_must_agree_with_the_complete_answer():
+    result = cards(Raster(board()), Raster(board([2, 0, 3])), "Which four steps, in order?")
+    assert not result or not result["keys"]

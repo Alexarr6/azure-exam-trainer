@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from .menu import _rules
 from .raster import Box, Raster, similar
 
 SEQUENCE = re.compile(
@@ -18,37 +17,41 @@ SUBSET = re.compile(
 
 
 def _boxed_columns(image: Raster):
-    rules = _rules(image)
+    """A pale edge can be the only indication that a whole step exists."""
     columns = defaultdict(list)
-    for i, top in enumerate(rules):
-        if not image.w * 0.14 <= top.w <= image.w * 0.58:
+    for rect in image.connected(re.compile(rb"[\x00-\xeb]+")):
+        if not image.w * 0.14 <= rect.w <= image.w * 0.58 or not 12 <= rect.h <= rect.w * 0.85:
             continue
-        slop = max(3, round(top.w * 0.04))
-        for bottom in rules[i + 1 :]:
-            if abs(bottom.left - top.left) > slop or abs(bottom.right - top.right) > slop:
-                continue
-            if (bottom.y - top.y) < 12:
-                break
-            if (bottom.y - top.y) > top.w * 0.85:
-                break
-            rect = Box(
-                round((top.left + bottom.left) / 2),
-                round(top.y),
-                round((top.right + bottom.right) / 2),
-                round(bottom.y),
-            )
-            sides = [
-                Box(edge - slop, rect.top, edge + slop, rect.bottom)
-                for edge in (rect.left, rect.right)
-            ]
-            if all(
-                sum(any(c < 212 for c in row) for row in image.rows(side)) >= rect.h * 0.65
-                for side in sides
-            ):
-                column = next((k for k in columns if abs(k - rect.x) < slop), rect.x)
-                columns[column].append(rect)
-            break
-    return [column for _, column in sorted(columns.items()) if 2 <= len(column) <= 10]
+        band = max(2, round(rect.h * 0.14))
+        sides = [Box(x, rect.top, x + band, rect.bottom) for x in (rect.left, rect.right - band)]
+        ends = [Box(rect.left, y, rect.right, y + band) for y in (rect.top, rect.bottom - band)]
+        if not all(
+            sum(min(row) <= 235 for row in image.rows(side)) >= rect.h * 0.78 for side in sides
+        ):
+            continue
+        if not all(
+            max(sum(c <= 235 for c in row) for row in image.rows(end)) >= rect.w * 0.78
+            for end in ends
+        ):
+            continue
+        key = next((x for x in columns if abs(x - rect.x) < rect.w * 0.04), rect.x)
+        columns[key].append(rect)
+        if len(columns) > 2 or len(columns[key]) > 10:
+            return []
+    if not columns or any(len(column) < 2 for column in columns.values()):
+        return []
+    start = min(min(b.top for b in col) for col in columns.values())
+    for col in columns.values():
+        col.sort(key=lambda rect: rect.top)
+        last = start
+        for box in col:
+            gap = Box(box.left, last, box.right, box.top - 2)
+            if box.top < last - 2 or image.signature(gap):
+                return []
+            last = box.bottom + 2
+        if image.signature(Box(col[-1].left, last, col[-1].right, image.h)):
+            return []
+    return [column for _, column in sorted(columns.items())]
 
 
 def _text(image, card):
@@ -124,8 +127,11 @@ def cards(blank: Raster, solution: Raster | None, prompt: str):
                 return None
             if not ordered:
                 kind = "subset"
+    count = _requested_count(prompt)
     if not destinations:
         return None
+    if count is not None and count != len(destinations):
+        keys = []
     return {
         "kind": kind,
         "keys": keys,

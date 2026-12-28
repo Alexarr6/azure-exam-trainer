@@ -1,86 +1,96 @@
-"""Verify list answers against the printed unselected rows and their text."""
+"""Verify complete, unselected lists against a corresponding highlighted page."""
 
 from __future__ import annotations
 
-import re
 from statistics import median
 
 from .raster import Box, Raster, similar
 
 
-def _rules(image: Raster):
-    """Merge horizontal borders without relying on fixed pixel coordinates."""
-    stroke = re.compile(rb"[\x00-\xd0]{%d,}" % max(20, round(image.w * 0.13)))
-    lines = []
-    for y, row in enumerate(image.rows(Box(0, 0, image.w, image.h))):
-        for match in stroke.finditer(row):
-            a, b = match.span()
-            prior = next(
-                (
-                    i
-                    for i in range(len(lines) - 1, max(-1, len(lines) - 6), -1)
-                    if lines[i].bottom >= y - 1
-                    and abs(lines[i].left - a) <= 5
-                    and abs(lines[i].right - b) <= 5
-                ),
-                None,
-            )
-            if prior is not None:
-                lines[prior] = lines[prior].union(Box(a, y, b, y + 1))
-            else:
-                lines.append(Box(a, y, b, y + 1))
-            if len(lines) > 480:
-                return []
-    return sorted(lines, key=lambda b: b.y)
-
-
-def _lists(image: Raster):
-    groups = []
-    for line in _rules(image):
-        tolerance = max(4, line.w * 0.04)
-        column = next(
-            (
-                g
-                for g in groups
-                if abs(g[0].left - line.left) < tolerance
-                and abs(g[0].right - line.right) < tolerance
-            ),
-            None,
-        )
-        if column is None:
-            groups.append([line])
-        else:
-            column.append(line)
+def _frames(image):
     found = []
-    for lines in groups:
-        if len(lines) < 3:
+    for rect in image.components:
+        if rect.w < max(24, image.w * 0.12) or rect.h < 18:
             continue
-        heights = [b.y - a.y for a, b in zip(lines, lines[1:]) if b.y - a.y >= 8]
-        if len(heights) < 2:
+        band = min(7, max(2, round(rect.h * 0.055)))
+        edges = [Box(rect.left, y, rect.right, y + band) for y in (rect.top, rect.bottom - band)]
+        sides = [Box(x, rect.top, x + band, rect.bottom) for x in (rect.left, rect.right - band)]
+        if all(
+            max(sum(c < 205 for c in line) for line in image.rows(b)) >= rect.w * 0.7 for b in edges
+        ) and all(sum(min(row) < 205 for row in image.rows(b)) >= rect.h * 0.75 for b in sides):
+            found.append(rect)
+        if len(found) > 10:
+            return []
+    return sorted(found, key=lambda b: (b.top, b.left))
+
+
+def _cells(image, frame):
+    """Include faint dividers but reject incomplete or irregular row partitions."""
+    pad = max(3, round(frame.w * 0.02))
+    bounds = Box(frame.left + pad, frame.top, frame.right - pad, frame.bottom)
+    runs = []
+    for y, row in enumerate(image.rows(bounds), frame.top):
+        if sum(value < 245 for value in row) < 0.9 * len(row):
             continue
-        height = median(heights)
-        clusters = []
-        for line in lines:
-            if not clusters or not 0.72 * height <= line.y - clusters[-1][-1].y <= 1.28 * height:
-                clusters.append([])
-            clusters[-1].append(line)
-        for group in clusters:
-            if len(group) < 3:
+        if not runs or runs[-1][-1] + 1 < y:
+            runs.append([])
+        runs[-1].append(y)
+    if not 3 <= len(runs) <= 12:
+        return []
+    lines = [round(median(run)) for run in runs]
+    heights = [b - a for a, b in zip(lines, lines[1:])]
+    size = median(heights)
+    if size < 9 or any(not size * 0.64 <= height <= size * 1.48 for height in heights):
+        return []
+    if any(len(run) > size * 0.38 for run in runs):
+        return []
+    cells = []
+    for a, b in zip(lines, lines[1:]):
+        cell = Box(frame.left, a, frame.right, b)
+        pad = max(2, round(cell.h * 0.13))
+        body = cell.grow(-pad)
+        content = Box(body.left, body.top, body.right - round(body.w * 0.18), body.bottom)
+        if not image.signature(content):
+            if a == lines[0]:
                 continue
-            left = round(median(line.left for line in group))
-            right = round(median(line.right for line in group))
-            cells = [Box(left, round(a.y), right, round(b.y)) for a, b in zip(group, group[1:])]
-            usable = []
-            for cell in cells:
-                margin = max(2, round(cell.h * 0.1))
-                if image.signature(cell.grow(-margin)):
-                    usable.append(cell)
-                elif usable:
-                    return []
-            if not 2 <= len(usable) <= 10:
-                return []
-            found.append(usable)
-    return sorted(found, key=lambda group: (group[0].top, group[0].left))
+            return []
+        cells.append(cell)
+    return cells if 2 <= len(cells) <= 10 else []
+
+
+def _lists(image):
+    groups = [_cells(image, b) for b in _frames(image)]
+    if not all(groups):
+        return []
+    return groups
+
+
+def _correspondence(source, target, cells):
+    def row(y):
+        return round(target.top + (y - source.top) * target.h / source.h)
+
+    return [Box(target.left, row(c.top), target.right, row(c.bottom)) for c in cells]
+
+
+def _outside_mark(image, selected):
+    """Account for broad colored bands, including marks in any missed controls."""
+    tolerance = max(2, min(box.h for box in selected) // 5)
+    width = min(box.w for box in selected)
+    step = max(1, width // 75)
+    for y in range(image.h):
+        spans = [box for box in selected if box.top - tolerance <= y < box.bottom + tolerance]
+        row = image.rgb[y * image.w * 3 : (y + 1) * image.w * 3]
+        count = 0
+        for x in range(0, image.w, step):
+            i = x * 3
+            pixel = row[i : i + 3]
+            if max(pixel) - min(pixel) < 25:
+                continue
+            if not any(box.left - tolerance <= x < box.right + tolerance for box in spans):
+                count += step
+        if count >= width * 0.55:
+            return True
+    return False
 
 
 def _highlight(image, cell):
@@ -111,11 +121,16 @@ def menus(blank: Raster, solution: Raster | None):
     form = {"kind": "menu", "slots": slots, "keys": [], "cards": []}
     if not solution:
         return form
-    solved = _lists(solution)
-    if list(map(len, groups)) != list(map(len, solved)):
+    original = _frames(blank)
+    solved = _frames(solution)
+    if len(original) != len(solved):
         return form
     keys = []
-    for source, target in zip(groups, solved):
+    selected = []
+    for source, frame, answer in zip(groups, original, solved):
+        if abs(frame.w / answer.w * answer.h / frame.h - 1) > 0.13:
+            return form
+        target = _correspondence(frame, answer, source)
         for a, b in zip(source, target):
             border_a = max(2, round(a.h * 0.13))
             border_b = max(2, round(b.h * 0.13))
@@ -127,4 +142,7 @@ def menus(blank: Raster, solution: Raster | None):
         if marks.count(True) != 1:
             return form
         keys.append(marks.index(True))
+        selected.append(target[keys[-1]])
+    if _outside_mark(solution, selected):
+        return form
     return {**form, "keys": keys}
