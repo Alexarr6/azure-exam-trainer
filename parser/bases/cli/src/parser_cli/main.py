@@ -20,7 +20,7 @@ from parser_normalizer import LlmNormalizationRuntimeConfig, normalize_canonical
 
 USAGE = (
     "Usage: python -m parser_cli.main <pdf-path> [--extractor=<name>]\n"
-    "Supported extractors: legacy_pymupdf_text, azure_document_intelligence"
+    "Supported extractors: local_layout, legacy_pymupdf_text, azure_document_intelligence"
 )
 
 

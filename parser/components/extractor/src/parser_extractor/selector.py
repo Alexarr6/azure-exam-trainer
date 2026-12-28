@@ -6,9 +6,11 @@ from parser_config import ParserSettings, get_parser_settings
 from parser_contracts import ExtractorAdapter
 from parser_extractor.azure_document_intelligence import AzureDocumentIntelligenceAdapter
 from parser_extractor.legacy_adapter import LegacyPyMuPDFTextAdapter
+from parser_extractor.local_layout import LocalLayoutAdapter
 
 DEFAULT_EXTRACTOR_NAME = "legacy_pymupdf_text"
 SUPPORTED_EXTRACTORS = {
+    "local_layout": "Local positioned text with optional OCR",
     "legacy_pymupdf_text": "Frozen baseline extractor built on local PyMuPDF text blocks",
     "azure_document_intelligence": "Azure Document Intelligence layout-backed extractor",
 }
@@ -63,6 +65,8 @@ def build_extractor(
     runtime_config = config or ExtractorRuntimeConfig.from_env()
     active_name = resolve_active_extractor_name(requested_name or runtime_config.active_extractor)
 
+    if active_name == "local_layout":
+        return LocalLayoutAdapter()
     if active_name == "legacy_pymupdf_text":
         return LegacyPyMuPDFTextAdapter()
 

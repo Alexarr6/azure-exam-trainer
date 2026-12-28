@@ -108,7 +108,7 @@ def persist_parse_job(
     return parse_job, normalized_path
 
 
-def build_cli_payload(parsed_document: ParsedDocument, parse_job: ParseJob) -> dict[str, object]:
+def build_study_payload(parsed_document: ParsedDocument) -> dict[str, object]:
     return {
         "parserVersion": parsed_document.parser_version,
         "metrics": {
@@ -150,6 +150,12 @@ def build_cli_payload(parsed_document: ParsedDocument, parse_job: ParseJob) -> d
             }
             for question in parsed_document.questions
         ],
+    }
+
+
+def build_cli_payload(parsed_document: ParsedDocument, parse_job: ParseJob) -> dict[str, object]:
+    return {
+        **build_study_payload(parsed_document),
         "parseJob": {
             "jobId": parse_job.job_id,
             "documentSha256": parse_job.document_sha256,
