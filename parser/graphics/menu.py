@@ -2,22 +2,27 @@
 
 from __future__ import annotations
 
+import re
 from statistics import median
 
 from .raster import Box, Raster, similar
 
 
-def _frames(image):
+def _frames(image, soft=False):
     found = []
-    for rect in image.components:
+    threshold = 235 if soft else 205
+    for rect in image.connected(re.compile(rb"[\x00-\xeb]+")) if soft else image.components:
         if rect.w < max(24, image.w * 0.12) or rect.h < 18:
             continue
         band = min(7, max(2, round(rect.h * 0.055)))
         edges = [Box(rect.left, y, rect.right, y + band) for y in (rect.top, rect.bottom - band)]
         sides = [Box(x, rect.top, x + band, rect.bottom) for x in (rect.left, rect.right - band)]
         if all(
-            max(sum(c < 205 for c in line) for line in image.rows(b)) >= rect.w * 0.7 for b in edges
-        ) and all(sum(min(row) < 205 for row in image.rows(b)) >= rect.h * 0.75 for b in sides):
+            max(sum(c < threshold for c in line) for line in image.rows(b)) >= rect.w * 0.7
+            for b in edges
+        ) and all(
+            sum(min(row) < threshold for row in image.rows(b)) >= rect.h * 0.75 for b in sides
+        ):
             found.append(rect)
         if len(found) > 10:
             return []
@@ -30,13 +35,23 @@ def _cells(image, frame):
     bounds = Box(frame.left + pad, frame.top, frame.right - pad, frame.bottom)
     runs = []
     for y, row in enumerate(image.rows(bounds), frame.top):
-        if sum(value < 245 for value in row) < 0.9 * len(row):
+        if sum(value < 245 for value in row) < 0.85 * len(row):
+            continue
+        level = median(row)
+        if sum(abs(value - level) <= 26 for value in row) < len(row) * 0.75:
             continue
         if not runs or runs[-1][-1] + 1 < y:
             runs.append([])
         runs[-1].append(y)
     if not 3 <= len(runs) <= 12:
         return []
+    if len(runs[0]) > frame.h * 0.08:
+        body = Box(
+            bounds.left, runs[0][0] + 2, bounds.right - round(bounds.w * 0.18), runs[0][-1] - 2
+        )
+        if image.signature(body):
+            return []
+        runs[0] = [runs[0][-1]]
     lines = [round(median(run)) for run in runs]
     heights = [b - a for a, b in zip(lines, lines[1:])]
     size = median(heights)
@@ -58,13 +73,6 @@ def _cells(image, frame):
     return cells if 2 <= len(cells) <= 10 else []
 
 
-def _lists(image):
-    groups = [_cells(image, b) for b in _frames(image)]
-    if not all(groups):
-        return []
-    return groups
-
-
 def _correspondence(source, target, cells):
     def row(y):
         return round(target.top + (y - source.top) * target.h / source.h)
@@ -81,15 +89,17 @@ def _outside_mark(image, selected):
         spans = [box for box in selected if box.top - tolerance <= y < box.bottom + tolerance]
         row = image.rgb[y * image.w * 3 : (y + 1) * image.w * 3]
         count = 0
+        last = -width
         for x in range(0, image.w, step):
             i = x * 3
             pixel = row[i : i + 3]
             if max(pixel) - min(pixel) < 25:
                 continue
             if not any(box.left - tolerance <= x < box.right + tolerance for box in spans):
-                count += step
-        if count >= width * 0.55:
-            return True
+                count = count + step if x - last <= max(2, step * 2) else step
+                if count >= width * 0.55:
+                    return True
+                last = x
     return False
 
 
@@ -113,22 +123,28 @@ def _highlight(image, cell):
     return inside > 0.42 or (min(edges) > 0.62 and min(sides) > 0.4)
 
 
-def menus(blank: Raster, solution: Raster | None):
-    groups = _lists(blank)
+def _read(blank, solution, soft):
+    original = _frames(blank, soft)
+    groups = [_cells(blank, frame) for frame in original]
+    if not all(groups):
+        return None
     if not 1 <= len(groups) <= 10 or any(_highlight(blank, c) for g in groups for c in g):
         return None
     slots = [[blank.location(cell) for cell in group] for group in groups]
     form = {"kind": "menu", "slots": slots, "keys": [], "cards": []}
     if not solution:
         return form
-    original = _frames(blank)
-    solved = _frames(solution)
+    solved = _frames(solution, soft)
     if len(original) != len(solved):
         return form
     keys = []
     selected = []
     for source, frame, answer in zip(groups, original, solved):
-        if abs(frame.w / answer.w * answer.h / frame.h - 1) > 0.13:
+        if (
+            abs(frame.w / answer.w * answer.h / frame.h - 1) > 0.13
+            or abs(frame.x / blank.w - answer.x / solution.w) > 0.15
+            or abs(frame.y / blank.h - answer.y / solution.h) > 0.15
+        ):
             return form
         target = _correspondence(frame, answer, source)
         for a, b in zip(source, target):
@@ -146,3 +162,13 @@ def menus(blank: Raster, solution: Raster | None):
     if _outside_mark(solution, selected):
         return form
     return {**form, "keys": keys}
+
+
+def menus(blank: Raster, solution: Raster | None):
+    form = _read(blank, solution, False)
+    if form and (form["keys"] or not solution):
+        return form
+    pale = _read(blank, solution, True)
+    if form and pale and list(map(len, form["slots"])) != list(map(len, pale["slots"])):
+        return None
+    return pale or form

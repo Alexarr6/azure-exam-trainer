@@ -554,3 +554,46 @@ def test_a_pre_marked_or_doubly_boxed_table_never_counts():
     assert not matrix(left, left)
     both = matrix(elevation(), elevation([[0], [1, 0], [1]]))
     assert not both or not both["keys"]
+
+
+def faded_lists(keys=(), *, ink=0.84, extra=False, repeated=False, header=False):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=620, height=335)
+        for i in range(2):
+            x = 320
+            y = 60 + i * 134
+            choices = ["Morning", "Afternoon", "Midnight"]
+            page.insert_text((26, y - 10), "Camp" if i == 0 else "Meeting", fontsize=15)
+            if header:
+                page.draw_rect((x, y - 26, x + 220, y), color=(ink,) * 3, fill=(0.87,) * 3)
+                page.draw_polyline(
+                    [(x + 198, y - 16), (x + 206, y - 7), (x + 213, y - 16)],
+                    color=(0.38,) * 3,
+                    width=2,
+                )
+            for j, word in enumerate(choices):
+                fill = (0.82, 0.88, 0.62) if i < len(keys) and j == keys[i] else None
+                page.draw_rect((x, y, x + 220, y + 26), color=(ink,) * 3, fill=fill, width=1.5)
+                page.insert_text((x + 7, y + 18), word, fontsize=15)
+                y += 26
+        if repeated:
+            for x in range(15, 295, 5):
+                page.draw_line((x, 169), (x + 2, 169), color=(0, 0.7, 0.5), width=1)
+        if extra:
+            page.draw_line((18, 155), (252, 155), color=(0, 0.7, 0.5), width=2)
+        return Raster(page.get_pixmap())
+
+
+@pytest.mark.parametrize("header", [True, False])
+def test_menu_includes_pale_row_boundaries(header):
+    form = menus(faded_lists(header=header), faded_lists([0, 2], header=header))
+    assert form and form["keys"] == [0, 2]
+    assert [len(g) for g in form["slots"]] == [3, 3]
+
+
+def test_distinguish_color_fringing_from_an_extra_answer_band():
+    raw = faded_lists(ink=0.30, repeated=True)
+    paired = menus(raw, faded_lists([2, 0], ink=0.30, repeated=True))
+    assert paired and paired["keys"] == [2, 0]
+    opposite = menus(raw, faded_lists([2, 0], ink=0.30, extra=True))
+    assert not opposite or not opposite["keys"]
