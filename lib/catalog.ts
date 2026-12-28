@@ -1,7 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import { buildBank, groupName, uniqueQuestions } from '@/lib/bank';
 import { prisma } from '@/lib/prisma';
-import { optionLabel, savedCorrection, sourceWindows } from '@/lib/review';
+import { optionLabel, savedCorrection } from '@/lib/review';
+import { applyReading } from '@/lib/reading';
 import { canGrade, studyQuestion, type StudyQuestion } from '@/lib/study';
 
 const selection = {
@@ -25,14 +26,11 @@ type Snapshot = Prisma.DocumentGetPayload<{ select: typeof selection }>;
 
 function project(doc: Snapshot, row: Snapshot['questions'][number]): StudyQuestion {
   const { updatedAt, ...fields } = row;
-  const question = studyQuestion(fields);
+  const question = applyReading(studyQuestion(fields), row.confidenceReasons);
   question.version = updatedAt.toISOString();
   question.documentId = doc.id;
   question.documentTitle = doc.title;
   question.pageCount = doc.pageCount ?? 0;
-  question.excerptCount = sourceWindows(row.confidenceReasons).length;
-  question.requiredExcerpt = Array.isArray(row.confidenceReasons) &&
-    row.confidenceReasons.some(r => r && typeof r === 'object' && 'code' in r && r.code === 'context-attached');
   const revision = savedCorrection(row.confidenceReasons);
   if (!revision) return question;
   return {

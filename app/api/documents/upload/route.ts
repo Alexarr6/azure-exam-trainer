@@ -2,12 +2,11 @@ import { unlink } from 'node:fs/promises';
 import { NextResponse } from 'next/server';
 import { getDocument, persistParsedDocument } from '@/lib/documents';
 import { sha256 } from '@/lib/hash';
+import { beginImport, endImport } from '@/lib/import-lock';
 import { runParser } from '@/lib/parser';
 import { prisma } from '@/lib/prisma';
 import { persistUpload } from '@/lib/storage';
 import { fileProblem, UPLOAD_LIMIT, validSignature } from '@/lib/uploads';
-
-let importing = false;
 
 function problem(error: string, status = 400) {
   return NextResponse.json({ error }, { status });
@@ -31,9 +30,8 @@ export async function POST(request: Request) {
     return problem('Selecciona un documento PDF.');
   }
   if (request.headers.get('sec-fetch-site') === 'cross-site') return problem('Origen no válido.', 403);
-  if (importing) return problem('Hay otra importación en curso. Inténtalo en un momento.', 409);
+  if (!beginImport()) return problem('Hay otra importación en curso. Inténtalo en un momento.', 409);
 
-  importing = true;
   let pending: string | null = null;
   try {
     const body = await request.formData().catch(() => null);
@@ -80,6 +78,6 @@ export async function POST(request: Request) {
     return problem('No se pudo guardar el documento. Vuelve a intentarlo.', 500);
   } finally {
     if (pending) await unlink(pending).catch(() => undefined);
-    importing = false;
+    endImport();
   }
 }

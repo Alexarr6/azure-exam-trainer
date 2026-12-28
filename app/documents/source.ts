@@ -1,6 +1,6 @@
 'use server';
 
-import { sourceWindows } from '@/lib/review';
+import { readingWindows } from '@/lib/reading';
 import { renderPage } from '@/lib/parser';
 import { prisma } from '@/lib/prisma';
 import { localSource } from '@/lib/storage';
@@ -28,7 +28,7 @@ export async function questionExcerpts(questionId: string) {
       select: { confidenceReasons: true, document: { select: { filePath: true, pageCount: true } } },
     });
     if (!row) return null;
-    const windows = sourceWindows(row.confidenceReasons);
+    const windows = readingWindows(row.confidenceReasons);
     if (!windows.length || windows.some(w => w.page > (row.document.pageCount ?? 0))) return null;
     const file = await localSource(row.document.filePath);
     const images = [];

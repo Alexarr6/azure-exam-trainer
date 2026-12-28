@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { ReadingUpdate } from '@/components/reading-update';
 import { GroupEditor } from '@/components/group-editor';
 import { Icon } from '@/components/ui';
 import { Study } from '@/components/study';
@@ -32,6 +33,7 @@ export default async function DocumentPage({ params, searchParams }: {
         {!!graded && <Link className="button secondary" href={`/practice?documentId=${id}`}><Icon name="play" size={18} /> Practicar</Link>}
       </div>
       <GroupEditor id={id} name={document.group} />
+      <ReadingUpdate id={id} available={document.version === '0.2.0'} />
       {document.conflicts > 0 && (
         <p className="note"><Icon name="info" />
           <span>{document.conflicts === 1 ? 'Una pregunta tiene' : `${document.conflicts} preguntas tienen`} soluciones distintas en tu banco.

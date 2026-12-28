@@ -149,6 +149,12 @@ select { border: 1px solid #d5deef; border-radius: 11px; background: white; font
 .group-editor { margin: -22px 0 20px; }
 .group-editor form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .group-editor p, .group-editor [role=status] { font-size: 14px; margin-block: 6px; }
+.reading-update { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 18px; margin-bottom: 22px; }
+.reading-update div { flex: 1 1 340px; }
+.reading-update h2 { font-size: 17px; margin-bottom: 5px; }
+.reading-update p, .reading-success { font-size: 14px; }
+.reading-update [role=status] { width: 100%; }
+.reading-success { color: var(--green); margin-bottom: 16px; }
 .reading > .note { margin-block: 0 22px; }
 .origin { overflow-wrap: anywhere; margin: -4px 0 16px; font-size: 14px; }
 .related { display: grid; justify-items: start; gap: 4px; }

@@ -464,3 +464,42 @@ describe('private review', () => {
     expect(edited.banks.find(b=>b.name==='ASTRO')?.playable[0].finalAnswer).toBe('B');
   });
 });
+
+describe('opt-in rereading', () => {
+  it('refuses changed files, shifted positions or counts before storing a reversible overlay', async () => {
+    const { getDocument } = await import('@/lib/documents');
+    const { saveReading, readingWindows } = await import('@/lib/reading');
+    const { recordCorrection } = await import('@/lib/corrections');
+    const examCode = 'ART';
+    const old = question({ questionText: 'Which of these colors appears in the following table?',
+      needsReview: true, confidenceReasons:[{ code:'visual-context', message:'Table needed', severity:'warning' }] });
+    const doc = await persistParsedDocument({
+      title:'Palette', examCode, fileName:'palette.pdf', filePath:'palette.pdf', sha256:'color',
+      payload: { ...payload([old]), parserVersion:'0.2.0' },
+    });
+    const before = (await getDocument(doc.id))!.questions[0];
+    const regions = [{page:1,top:25,bottom:175}];
+    const next = { ...old, needsReview:false, regions,
+      confidenceReasons:[{code:'context-attached',severity:'info' as const,message:'Required'}] };
+    const reading = { ...payload([next]), parserVersion:'0.3.0' };
+    expect(await saveReading(doc.id, 'other', reading)).toBe(false);
+    for (const questions of [[],[next,next],[{...next,sourcePage:2}],[{...next,sourceOrdinal:3}],
+      [{...next,questionText:'Another question entirely.'}]]) {
+      expect(await saveReading(doc.id,'color',{...reading,questions})).toBe(false);
+    }
+    expect((await getDocument(doc.id))!.questions[0]).toEqual(before);
+    expect(await saveReading(doc.id,'color',reading)).toBe(true);
+    expect(await saveReading(doc.id,'color',reading)).toBe(false);
+    const updated = (await getDocument(doc.id))!.questions[0];
+    expect(updated.options).toEqual(before.options);
+    expect(updated.id).toBe(before.id);
+    expect(updated.requiredExcerpt).toBe(true);
+    expect(updated.excerptCount).toBe(1);
+    expect(updated.needsReview).toBe(false);
+    const saved = await prisma.question.findUniqueOrThrow({where:{id:before.id}});
+    expect(saved.needsReview).toBe(true);
+    expect(readingWindows(saved.confidenceReasons)).toEqual(regions);
+    expect(await recordCorrection(before.id, before.version!, {kind:'choice', prompt:old.questionText,
+      options:['Blue','Orange'], rows:[], keys:['B'], url:'', evidence:''})).toBe(false);
+  });
+});

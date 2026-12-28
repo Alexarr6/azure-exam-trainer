@@ -1,6 +1,8 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { beginImport, endImport } from '@/lib/import-lock';
+import { updateReading } from '@/lib/reading';
 import { recordCorrection } from '@/lib/corrections';
 import { prisma } from '@/lib/prisma';
 
@@ -23,5 +25,19 @@ export async function changeGroup(id: string, value: string) {
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function refreshReading(id: string) {
+  if (typeof id !== 'string' || id.length > 60) return 'error';
+  if (!beginImport()) return 'busy';
+  try {
+    if (!await updateReading(id)) return 'changed';
+    revalidatePath('/', 'layout');
+    return 'ok';
+  } catch {
+    return 'error';
+  } finally {
+    endImport();
   }
 }

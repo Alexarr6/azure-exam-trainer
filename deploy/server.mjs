@@ -16,6 +16,7 @@ process.env.PORT = '3001';
 delete process.env.TRAINER_LOGIN;
 await import('./server.js');
 
+let submitting = 0;
 let active = false;
 const limit = 64 * 1024 * 1024 + 128 * 1024;
 const server = createServer((incoming, response) => {
@@ -48,6 +49,7 @@ const server = createServer((incoming, response) => {
     return;
   }
   if (upload) active = true;
+  if (method === 'POST') submitting++;
   const forwarded = { ...headers };
   for (const key of Object.keys(forwarded)) {
     if (/^(tailscale-|x-forwarded-|x-middleware-|forwarded$|connection$|upgrade$|proxy-|transfer-encoding$)/i.test(key)) delete forwarded[key];
@@ -57,7 +59,7 @@ const server = createServer((incoming, response) => {
   const upstream = request({ hostname: '127.0.0.1', port: 3001, path: url, headers: forwarded, method }, result => {
     response.writeHead(result.statusCode, {
       ...result.headers,
-      'X-Trainer-Activity': active ? 'importing' : 'idle',
+      'X-Trainer-Activity': submitting ? 'importing' : 'idle',
       'X-Content-Type-Options': 'nosniff',
     });
     result.pipe(response);
@@ -67,7 +69,10 @@ const server = createServer((incoming, response) => {
     if (!response.headersSent) response.writeHead(502);
     response.end();
   });
-  upstream.on('close', () => { if (upload) active = false; });
+  upstream.on('close', () => {
+    if (method === 'POST') submitting--;
+    if (upload) active = false;
+  });
   upstream.setTimeout(360_000, () => upstream.destroy());
   incoming.on('aborted', () => upstream.destroy());
   incoming.pipe(upstream);
