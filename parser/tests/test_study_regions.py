@@ -220,3 +220,54 @@ def test_visual_exercise_with_solution_text_stays_in_review(tmp_path):
     )
     [q] = parse(path)
     assert q["needsReview"] and not q.get("regions")
+
+
+def test_unannounced_photo_with_values_is_shown_before_scoring(tmp_path):
+    path = paper(
+        tmp_path,
+        [
+            [
+                (40, "Question 6\nCompare both groups."),
+                (90, image()),
+                (220, "Which has a larger count?\nA. Fjord\nB. Plateau\nAnswer: B"),
+            ]
+        ],
+    )
+    [q] = parse(path)
+    assert "context-attached" in reasons(q)
+    assert q["regions"][0]["bottom"] < 237
+
+
+def test_a_decorative_logo_is_not_a_substitute_for_an_exhibit(tmp_path):
+    path = tmp_path / "alpine.pdf"
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=620, height=820)
+        page.insert_text((32, 45), "Q13\nUse the following diagram to select a route.")
+        page.insert_image(pymupdf.Rect(460, 92, 544, 120), stream=image())
+        page.insert_text((32, 180), "A. Summit\nB. Gorge\nAnswer: A")
+        pdf.save(path)
+    [q] = parse(path)
+    assert q["needsReview"] and "visual-context" in reasons(q)
+
+
+def test_multiple_columns_of_independent_questions_are_kept_separate(tmp_path):
+    path = tmp_path / "two-columns.pdf"
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=640, height=820)
+        for column, left in enumerate([32, 345]):
+            for offset, top in enumerate([100, 440]):
+                n = column * 2 + offset + 1
+                key = "ABBA"[n - 1]
+                page.insert_text(
+                    (left, top),
+                    f"Question {n}\nWhich sound matches sample {n}?\n"
+                    f"A. First {n}\nB. Second {n}\nAnswer: {key}",
+                )
+        pdf.save(path)
+    questions = parse(path)
+    assert len(questions) == 4
+    for i, q in enumerate(questions, 1):
+        assert q["questionText"] == f"Which sound matches sample {i}?"
+        assert q["finalAnswer"] == "ABBA"[i - 1]
+        assert [o["text"] for o in q["options"]] == [f"First {i}", f"Second {i}"]
+        assert not q["needsReview"]

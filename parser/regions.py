@@ -62,7 +62,7 @@ def _geometry(pdf, number, cache):
     return cache[number]
 
 
-def _has_exhibit(pdf, areas, cache):
+def _has_exhibit(pdf, areas, cache, inspect_grid):
     for area in areas:
         number = area["page"]
         page = pdf[number - 1]
@@ -71,11 +71,13 @@ def _has_exhibit(pdf, areas, cache):
             if (
                 rect.y0 >= top - 2
                 and rect.y1 <= bottom + 2
-                and rect.height >= 24
-                and rect.width >= page.rect.width * 0.12
+                and rect.height >= 30
+                and rect.width >= page.rect.width * 0.18
                 and rect.intersects(page.rect)
             ):
                 return True
+        if not inspect_grid:
+            continue
         horizontal = set()
         vertical = set()
         for drawing in page.get_drawings():
@@ -186,36 +188,39 @@ def _restore(pdf, candidate, q, stop, areas, tessdata, budget):
 
 def _enrich(pdf, candidate, q, cache, tessdata, budget):
     warnings = {reason["code"] for reason in q["confidenceReasons"] if reason["severity"] != "info"}
-    if not warnings:
+    if candidate.multiple_columns:
         return
     visual = bool(warnings & {"visual-context", "case-context"})
-    if not visual and (len(q["options"]) >= 2 or not q["finalAnswer"]):
+    options_missing = "options-missing" in warnings
+    if not visual and warnings and not options_missing and warnings != {"final-answer-missing"}:
         return
     blocks = candidate.blocks
     stop = next(
         (b for b in blocks if ANSWER.match(b.text) or re.match(r"^(?:[-=]+>|[→⇒])", b.text)), None
     )
-    if not stop or not stop.bbox:
-        return
-    if not visual:
-        if warnings <= {"options-missing", "final-answer-unmapped"}:
+    if not visual and options_missing:
+        if stop and stop.bbox and warnings <= {"options-missing", "final-answer-unmapped"}:
             _restore(pdf, candidate, q, stop, _window(pdf, candidate, stop), tessdata, budget)
         return
     first_choice = next(
         (b for b in blocks if (m := OPTION.match(b.text)) and m[1].upper() == "A"), None
     )
     end = first_choice or stop
-    if first_choice and blocks.index(stop) <= blocks.index(first_choice):
+    if (
+        not end
+        or not end.bbox
+        or (first_choice and stop and blocks.index(stop) <= blocks.index(first_choice))
+    ):
         return
     before = blocks[: blocks.index(end)]
     if not before or any(SOLUTION.search(b.text) for b in before):
         return
     areas = _window(pdf, candidate, end)
-    if not areas or not _has_exhibit(pdf, areas, cache):
+    if not areas or not _has_exhibit(pdf, areas, cache, visual):
         return
     q["regions"] = areas
     if (
-        warnings != {"visual-context"}
+        (warnings and warnings != {"visual-context"})
         or not first_choice
         or INTERACTIVE.search(q["questionText"])
         or len(q["options"]) < 2

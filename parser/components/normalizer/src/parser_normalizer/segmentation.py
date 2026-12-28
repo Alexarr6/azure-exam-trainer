@@ -36,6 +36,7 @@ class QuestionCandidate:
     answer_keys: list[str] = field(default_factory=list)
     ocr: bool = False
     marker: CanonicalBlock | None = None
+    multiple_columns: bool = False
 
 
 def _header(text: str, explicit_mode: bool):
@@ -76,13 +77,41 @@ def _body_blocks(
     return sorted(body, key=lambda b: b.reading_order), discussion
 
 
-def _clean_lines(document: CanonicalDocument) -> list[CanonicalBlock]:
+def _column_order(blocks: list[CanonicalBlock], width: float | None):
+    """Split only when two independent question lists flank a clear gutter."""
+    if not width or any(not b.bbox for b in blocks):
+        return None
+    markers = [
+        b.bbox.x for b in blocks if EXPLICIT.match(b.text.strip()) or NUMBERED.match(b.text.strip())
+    ]
+    if not markers or max(markers) - min(markers) < width * 0.3:
+        return None
+    gutter = min(x for x in markers if x > min(markers) + width * 0.3) - width * 0.025
+    if not width * 0.32 <= gutter <= width * 0.68:
+        return None
+    left, right = [], []
+    for block in blocks:
+        if block.bbox.x < gutter < block.bbox.x + block.bbox.width:
+            return None
+        (left if block.bbox.x < gutter else right).append(block)
+    for column in (left, right):
+        labels = {m[1].upper() for b in column if (m := OPTION.match(b.text.strip()))}
+        if not {"A", "B"}.issubset(labels):
+            return None
+    return left + right
+
+
+def _clean_lines(document: CanonicalDocument) -> tuple[list[CanonicalBlock], set[int]]:
     lines = []
+    column_pages = set()
     margins = defaultdict(set)
     edge_ids = set()
     discussion = False
     for page in sorted(document.pages, key=lambda p: p.page_number):
         blocks, discussion = _body_blocks(page.blocks, discussion)
+        if ordered := _column_order(blocks, page.width):
+            column_pages.add(page.page_number)
+            blocks = ordered
         for block in blocks:
             for index, raw in enumerate(block.text.splitlines()):
                 text = raw.strip().replace("\u00ad", "").replace("\u200b", "")
@@ -132,7 +161,7 @@ def _clean_lines(document: CanonicalDocument) -> list[CanonicalBlock]:
                 ):
                     continue
         output.append(line)
-    return output
+    return output, column_pages
 
 
 def _answer_sheet(lines: list[CanonicalBlock]) -> dict[str, list[str]]:
@@ -192,7 +221,7 @@ def _numbered_starts(lines: list[CanonicalBlock]) -> set[int]:
 def segment_question_candidates(
     document: CanonicalDocument,
 ) -> tuple[list[QuestionCandidate], list[str]]:
-    lines = _clean_lines(document)
+    lines, column_pages = _clean_lines(document)
     keys = _answer_sheet(lines)
     explicit_mode = any(EXPLICIT.match(b.text) or b.role == "question_label" for b in lines)
     numbered = set() if explicit_mode else _numbered_starts(lines)
@@ -252,6 +281,8 @@ def segment_question_candidates(
         if line.text:
             current.blocks.append(line)
             has_choices = has_choices or bool(OPTION.match(line.text))
+        if line.page_number in column_pages:
+            current.multiple_columns = True
         if line.page_number in ocr_pages:
             current.ocr = True
     for candidate in candidates:
