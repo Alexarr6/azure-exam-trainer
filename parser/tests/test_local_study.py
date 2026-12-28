@@ -152,3 +152,43 @@ def test_repeated_option_text_must_agree_with_the_key():
 
 def test_a_numbered_list_alone_does_not_make_a_quiz():
     assert not parse("1. Find a pan.\n2. Heat the oil.\n3. Add vegetables.")
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "Select two answers.",
+        "Choose exactly two.",
+        "(Select the two correct options.)",
+        "Elige dos respuestas.",
+        "Seleccione 2 opciones.",
+        "Marca las dos respuestas correctas.",
+        "Elija dos.",
+    ],
+)
+def test_trailing_instruction_must_agree_with_the_key(tail):
+    item = f"Q1 Which vegetables go in the soup?\nA. Beet\nB. Carrot\nC. Pear\n{tail}\n"
+    partial = parse(item + "Answer: A")[0]
+    assert partial.needs_review
+    assert "selection-count" in {r.code for r in partial.confidence_reasons}
+    complete = parse(item + "Answer: A, B")[0]
+    assert not complete.needs_review
+    assert complete.question_text.endswith(tail)
+    assert [o.text for o in complete.options] == ["Beet", "Carrot", "Pear"]
+
+
+def test_keep_wrapped_option_text_and_explanations_out_of_selection_instructions():
+    [item] = parse(
+        "Q1 What should the observer do?\nA. Wait\nB. Select two answers.\nC. Ask the clerk to"
+        "\nchoose two chairs for the room.\nAnswer: A\nExplanation: Choose two options."
+    )
+    assert not item.needs_review
+    assert item.options[1].text == "Select two answers."
+    assert item.options[2].text == "Ask the clerk to choose two chairs for the room."
+    assert item.question_text == "What should the observer do?"
+
+
+def test_parenthesized_arity_appended_to_inline_choices_is_checked():
+    [item] = parse("Q1 Which plants need water?\nA. Basil B. Mint C. Oak (choose two)\nAnswer: A")
+    assert item.needs_review
+    assert item.options[-1].text == "Oak"

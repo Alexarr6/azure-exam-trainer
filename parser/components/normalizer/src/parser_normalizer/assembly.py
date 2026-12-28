@@ -41,12 +41,22 @@ COUNTS = {
     )
     for i, word in enumerate(series.split(), 2)
 }
-COUNT = re.compile(
-    r"\b(?:select(?: the)?|choose|which|elige|selecciona|qué)\s+("
-    + "|".join(COUNTS)
-    + r"|10|[2-9])\b",
+COMMAND = (
+    r"(?:(?:select|choose|pick)(?: the| exactly)?|"
+    r"(?:elige|elija|seleccion[ae]|marc[ae])(?: las| los| exactamente)?)"
+)
+NUMBER = r"(?:" + "|".join(COUNTS) + r"|10|[2-9])"
+COUNT = re.compile(rf"\b(?:{COMMAND}|which|qué)\s+({NUMBER})\b", re.I)
+INSTRUCTION = re.compile(
+    rf"{COMMAND}\s+{NUMBER}\b(?: (?:correct )?(?:answers|choices|options)|"
+    r" (?:respuestas|opciones)(?: correctas)?)?[.!]?",
     re.I,
 )
+TRAILING_NOTE = re.compile(r"\s+(\([^()]+\)[.!]?)$")
+
+
+def _instruction(line: str) -> bool:
+    return bool(INSTRUCTION.fullmatch(line.strip("(). !")))
 
 
 def requested_counts(stem: str) -> set[int]:
@@ -158,10 +168,18 @@ def _parts(candidate: QuestionCandidate) -> Parts:
                     ):
                         if mode in ("key", "answered"):
                             parts.reasons["early-answer"] = "Answer precedes the options"
-                        parts.options.append((match[1].upper(), [match[2].strip()]))
+                        value = match[2].strip()
+                        note = TRAILING_NOTE.search(value)
+                        if parts.options and note and _instruction(note[1]):
+                            parts.stem.append(note[1])
+                            value = value[: note.start()]
+                        parts.options.append((match[1].upper(), [value]))
                         mode = "options"
                     elif mode == "options":
-                        parts.options[-1][1].append(fragment)
+                        if len(parts.options) >= 2 and _instruction(fragment):
+                            parts.stem.append(fragment)
+                        else:
+                            parts.options[-1][1].append(fragment)
                     elif mode == "stem":
                         parts.stem.append(fragment)
                     elif mode in ("key", "answered"):
