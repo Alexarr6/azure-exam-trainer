@@ -1,74 +1,36 @@
-import { spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import path from 'node:path';
-import { ZodError } from 'zod';
+import { promisify } from 'node:util';
 import { parseDocumentPayloadSchema, type ParseDocumentPayload } from '@/lib/contracts';
 
-export class ParserExecutionError extends Error {
-  constructor(
-    message: string,
-    readonly details: Record<string, unknown>,
-  ) {
-    super(message);
-    this.name = 'ParserExecutionError';
-  }
+const execute = promisify(execFile);
+
+async function invoke(filePath: string, page?: number) {
+  const python = process.env.PARSER_PYTHON || 'parser/.venv/bin/python';
+  const argv = ['-B', '-s', 'parser/study.py', path.resolve(filePath)];
+  if (page) argv.push(String(page));
+  const { stdout } = await execute(python, argv, {
+    cwd: process.cwd(),
+    encoding: 'buffer',
+    timeout: page ? 20_000 : 300_000,
+    killSignal: 'SIGKILL',
+    maxBuffer: (page ? 5 : 48) * 1024 * 1024,
+    env: {
+      PATH: process.env.PATH,
+      PYTHONUTF8: '1',
+      TESSDATA_PREFIX: process.env.TESSDATA_PREFIX,
+      OMP_THREAD_LIMIT: '1',
+    },
+  });
+  return stdout;
 }
 
 export async function runParser(filePath: string): Promise<ParseDocumentPayload> {
-  const repoRoot = process.cwd();
-  const parserRoot = path.join(repoRoot, 'parser');
-  const entryPoint = path.join(parserRoot, 'run_cli.py');
+  const output = await invoke(filePath);
+  return parseDocumentPayloadSchema.parse(JSON.parse(output.toString('utf8')));
+}
 
-  const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn('uv', ['run', '--directory', parserRoot, 'python', entryPoint, filePath], {
-      // Important: run from repo root so `parser/bootstrap.py` can resolve the repo root correctly.
-      cwd: repoRoot,
-      env: { ...process.env },
-    });
-
-    let output = '';
-    let errors = '';
-
-    child.stdout.on('data', (chunk) => {
-      output += chunk.toString();
-    });
-
-    child.stderr.on('data', (chunk) => {
-      errors += chunk.toString();
-    });
-
-    child.on('close', (code) => {
-      if (code !== 0) {
-        reject(
-          new ParserExecutionError(`Parser failed (${code})`, {
-            code,
-            stderr: errors.trim(),
-            stdoutPreview: output.slice(0, 1000),
-          }),
-        );
-        return;
-      }
-      resolve({ stdout: output, stderr: errors });
-    });
-  });
-
-  try {
-    return parseDocumentPayloadSchema.parse(JSON.parse(stdout));
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      throw new ParserExecutionError('Parser returned invalid JSON', {
-        stderr: stderr.trim(),
-        stdoutPreview: stdout.slice(0, 2000),
-      });
-    }
-
-    if (error instanceof ZodError) {
-      throw new ParserExecutionError('Parser returned an invalid payload', {
-        stderr: stderr.trim(),
-        issues: error.issues,
-        stdoutPreview: stdout.slice(0, 2000),
-      });
-    }
-
-    throw error;
-  }
+export async function renderPage(filePath: string, page: number) {
+  const jpeg = await invoke(filePath, page);
+  return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
 }

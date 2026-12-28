@@ -6,11 +6,14 @@ import type { NormalizedQuestion, ParseDocumentPayload } from '@/lib/contracts';
 export async function listDocuments() {
   return prisma.document.findMany({
     orderBy: { createdAt: 'desc' },
-    include: {
-      questions: {
-        include: { options: true },
-        orderBy: { sourceOrdinal: 'asc' },
-      },
+    select: {
+      id: true,
+      title: true,
+      fileName: true,
+      detectedCount: true,
+      lowConfidenceCount: true,
+      pageCount: true,
+      createdAt: true,
     },
   });
 }
@@ -20,7 +23,15 @@ export async function getDocument(documentId: string) {
     where: { id: documentId },
     include: {
       questions: {
-        include: { options: true },
+        select: {
+          id: true, sourceOrdinal: true, sourcePage: true, questionText: true,
+          explanation: true, referencesRaw: true, finalAnswer: true, needsReview: true,
+          confidenceReasons: true,
+          options: {
+            orderBy: { displayOrder: 'asc' },
+            select: { id: true, label: true, text: true, isCorrect: true },
+          },
+        },
         orderBy: { sourceOrdinal: 'asc' },
       },
     },
@@ -115,7 +126,7 @@ export async function persistParsedDocument(input: DocumentBaseInput & {
     }
 
     return document;
-  });
+  }, { timeout: 60_000 });
 }
 
 type PreparedQuestion = {
@@ -140,7 +151,7 @@ function prepareQuestionsForPersistence(questions: NormalizedQuestion[]): {
 
     if (duplicateLowValueFingerprints.has(baseFingerprint)) {
       warnings.push(
-        `Skipped duplicate low-value question at ordinal ${question.sourceOrdinal}: ${question.questionText}`,
+        `Skipped duplicate low-value question at ordinal ${question.sourceOrdinal}`,
       );
       continue;
     }
