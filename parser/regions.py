@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import pymupdf
 
+from graphics.exercise import add_exercise
+
 from parser_normalizer.assembly import ANSWER, assemble_question_candidate
 from parser_normalizer.segmentation import OPTION, EXPLICIT, QuestionCandidate
 
@@ -29,6 +31,7 @@ MAX_OCR_PIXELS = 120_000_000
 class Budget:
     regions: int = MAX_OCR_REGIONS
     pixels: int = MAX_OCR_PIXELS
+    graphics: int = 160_000_000
 
 
 def _window(pdf, candidate, stop):
@@ -57,9 +60,8 @@ def _window(pdf, candidate, stop):
 def _geometry(pdf, number, cache):
     if number not in cache:
         page = pdf[number - 1]
-        images = [pymupdf.Rect(image["bbox"]) for image in page.get_image_info()]
-        cache[number] = images
-    return cache[number]
+        cache[number] = page.get_image_info()
+    return [pymupdf.Rect(image["bbox"]) for image in cache[number]]
 
 
 def _has_exhibit(pdf, areas, cache, inspect_grid):
@@ -186,7 +188,7 @@ def _restore(pdf, candidate, q, stop, areas, tessdata, budget):
     )
 
 
-def _enrich(pdf, candidate, q, cache, tessdata, budget):
+def _enrich(pdf, candidate, q, cache, tessdata, budget, next_marker):
     warnings = {reason["code"] for reason in q["confidenceReasons"] if reason["severity"] != "info"}
     if candidate.multiple_columns:
         return
@@ -198,6 +200,14 @@ def _enrich(pdf, candidate, q, cache, tessdata, budget):
     stop = next(
         (b for b in blocks if ANSWER.match(b.text) or re.match(r"^(?:[-=]+>|[→⇒])", b.text)), None
     )
+    if options_missing and INTERACTIVE.search(q["questionText"]) and not q["finalAnswer"]:
+        boundary = stop or next_marker
+        if boundary and boundary.bbox:
+            windows = _window(pdf, candidate, boundary)
+            if windows and add_exercise(
+                pdf, candidate, q, windows, cache, stop, next_marker, warnings, budget
+            ):
+                return
     if not visual and options_missing:
         if stop and stop.bbox and warnings <= {"options-missing", "final-answer-unmapped"}:
             _restore(pdf, candidate, q, stop, _window(pdf, candidate, stop), tessdata, budget)
@@ -245,9 +255,10 @@ def enrich_questions(path, sources, payload):
     images = {}
     tessdata = os.getenv("TESSDATA_PREFIX")
     with pymupdf.open(path) as pdf:
-        for source, q in zip(sources, questions, strict=True):
+        for i, (source, q) in enumerate(zip(sources, questions, strict=True)):
+            next_marker = sources[i + 1].marker if i + 1 < len(sources) else None
             try:
-                _enrich(pdf, source, q, images, tessdata, budget)
+                _enrich(pdf, source, q, images, tessdata, budget, next_marker)
             except (RuntimeError, ValueError, OverflowError, pymupdf.mupdf.FzErrorBase):
                 payload["metrics"]["warnings"].append(
                     f"Page {source.page_number}: source recovery unavailable"

@@ -1,0 +1,271 @@
+from pathlib import Path
+import sys
+
+import pymupdf
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from graphics.cards import cards
+import study
+from graphics.grid import matrix
+from graphics.menu import menus
+from graphics.raster import Raster
+
+STATEMENTS = [
+    "The ferry is ready.",
+    "A storm is forecast.",
+    "Both tickets are valid.",
+    "The gate closes at noon.",
+]
+COLUMNS = ["High", "Low", "Unknown"]
+TINT = (0.72, 0.86, 0.70)
+
+
+def sheet(
+    keys=(), *, rows=3, cols=2, scale=1, names=None, tint=TINT, shift=0, filled=False, offset=0
+):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=470 + shift, height=100 + rows * 45 + offset)
+        for col in range(cols):
+            x = 247 + col * 84 + shift
+            title = COLUMNS[col]
+            page.insert_text((x - len(title) * 3.2, 38 + offset), title, fontsize=12)
+        for i, statement in enumerate((names or STATEMENTS)[:rows]):
+            y = 80 + i * 45 + offset
+            page.insert_text((20 + shift, y + 4), statement, fontsize=12)
+            for col in range(cols):
+                x = 247 + col * 84 + shift
+                if i < len(keys) and col in keys[i]:
+                    if not filled:
+                        page.draw_rect((x - 13, y - 13, x + 13, y + 13), color=None, fill=tint)
+                    else:
+                        page.draw_circle((x, y), 4, color=(0, 0, 0), fill=(0, 0, 0))
+                page.draw_circle((x, y), 7, color=(0, 0, 0), width=1.2)
+        return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
+
+
+@pytest.mark.parametrize(
+    "scale,tint,filled",
+    [
+        (1, TINT, False),
+        (1.6, (1, 0.94, 0.5), False),
+        (2, (0.68, 0.82, 0.99), False),
+        (1, TINT, True),
+    ],
+)
+def test_matrix_does_not_depend_on_color_or_image_resolution(scale, tint, filled):
+    left = Raster(sheet(rows=4, cols=3, scale=scale))
+    right = Raster(
+        sheet(
+            [[2], [2], [0], [1]],
+            rows=4,
+            cols=3,
+            scale=scale,
+            tint=tint,
+            shift=21,
+            offset=5,
+            filled=filled,
+        )
+    )
+    result = matrix(left, right)
+    assert result and result["kind"] == "grid"
+    assert result["keys"] == [2, 2, 0, 1]
+    assert len(result["slots"]) == 4
+    assert all(len(line) == 3 for line in result["slots"])
+    assert all(0 <= v <= 1 for line in result["slots"] for box in line for v in box)
+
+
+def test_matrix_with_different_padding_and_scales():
+    result = matrix(Raster(sheet(scale=2)), Raster(sheet([[0], [1], [0]], shift=18, offset=17)))
+    assert result["keys"] == [0, 1, 0]
+
+
+@pytest.mark.parametrize(
+    "variant", ["no-key", "two-marks", "row-gap", "new-rows", "switched", "columns", "no-color"]
+)
+def test_matrix_requires_every_statement_to_have_one_unambiguous_mark(variant):
+    params = dict(keys=[[0], [1], [1]])
+    if variant == "two-marks":
+        params["keys"] = [[0], [1, 0], [1]]
+    if variant == "row-gap":
+        params["keys"] = [[0], [], [1]]
+    if variant == "new-rows":
+        params["rows"] = 4
+    if variant == "switched":
+        params["names"] = list(reversed(STATEMENTS[:3]))
+    if variant == "columns":
+        params["cols"] = 3
+    if variant == "no-color":
+        params["tint"] = (0.9, 0.9, 0.9)
+    target = None if variant == "no-key" else Raster(sheet(**params))
+    assert not matrix(Raster(sheet()), target)["keys"]
+
+
+def test_a_preselected_control_is_never_an_empty_exercise():
+    assert not matrix(Raster(sheet([[0]])), Raster(sheet([[0], [1], [0]])))
+
+
+def lists(keys=(), *, lengths=(4, 3), scale=1, shift=0, variant=False, filled=False):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=480 + shift, height=380)
+        choices = ["Tundra", "Wetland", "Forest", "Ocean", "Desert"]
+        if variant:
+            choices[0] = "South Atlantic"
+        y = 52
+        for i, count in enumerate(lengths):
+            x = 170 + shift
+            page.insert_text((32, y - 9), f"Category {i + 1}", fontsize=13)
+            page.draw_rect((x, y - 27, x + 250, y), color=None, fill=(0.88, 0.88, 0.88))
+            for j, text in enumerate(choices[:count]):
+                r = (x, y, x + 250, y + 22)
+                chosen = i < len(keys) and j in keys[i]
+                page.draw_rect(
+                    r, color=(0.2, 0.2, 0.2), fill=(0.65, 0.9, 1) if filled and chosen else None
+                )
+                page.insert_text((x + 8, y + 16), text, fontsize=14)
+                y += 22
+            if not filled and i < len(keys):
+                for key in keys[i]:
+                    top = y - (count - key) * 22
+                    page.draw_rect((x, top, x + 250, top + 22), color=(0.9, 0.1, 0.2), width=2)
+            y += 70
+        return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
+
+
+@pytest.mark.parametrize("filled,scale", [(False, 1), (True, 1.5)])
+def test_menu_reconstructs_variable_list_lengths(filled, scale):
+    result = menus(
+        Raster(lists(scale=scale)), Raster(lists([[3], [1]], filled=filled, scale=scale, shift=11))
+    )
+    assert result and result["kind"] == "menu"
+    assert result["keys"] == [3, 1]
+    assert [len(row) for row in result["slots"]] == [4, 3]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        dict(keys=[[1]]),
+        dict(keys=[[2], [1, 2]]),
+        dict(keys=[[0], [0]], variant=True),
+        dict(keys=[[1], [1]], lengths=(3, 3)),
+        dict(),
+    ],
+)
+def test_menu_rejects_mismatched_lists_or_keys(params):
+    assert menus(Raster(lists()), Raster(lists(**params)))["keys"] == []
+
+
+def board(keys=(), *, slots=3, duplicate=False):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=540, height=340)
+        options = ["Pluto", "Iceland", "The Atlantic Ocean", "Iceland" if duplicate else "North"]
+
+        def token(side, i, name):
+            x = 22 + side * 260
+            y = 40 + i * 65
+            page.draw_rect((x, y, x + 220, y + 54), color=(0.12, 0.42, 0.85), width=2)
+            if name:
+                page.insert_text((x + 15, y + 32), name, fontsize=15)
+
+        for i, name in enumerate(options):
+            token(0, i, name)
+        for i in range(max(slots, len(keys))):
+            token(1, i, options[keys[i]] if i < len(keys) else None)
+        return page.get_pixmap()
+
+
+def test_cards_match_with_repeated_placements_and_sequence():
+    left = Raster(board())
+    match = cards(left, Raster(board([2, 0, 2])), "Match locations.")
+    assert match["keys"] == [2, 0, 2] and match["kind"] == "match"
+    sequence = cards(left, Raster(board([3, 1, 2])), "Arrange in order.")
+    assert sequence["keys"] == [3, 1, 2] and sequence["kind"] == "sequence"
+    assert not cards(left, Raster(board([2, 1, 2])), "Put in order.")["keys"]
+
+
+def test_cards_do_not_create_empty_destinations_without_an_explicit_count_or_order():
+    left = Raster(board(slots=0))
+    right = Raster(board([3, 1], slots=0))
+    selection = cards(left, right, "Which two are suitable?")
+    assert selection["kind"] == "subset" and selection["keys"] == [3, 1]
+    assert not cards(left, right, "Which three are suitable?")
+    assert not cards(left, right, "Select all that apply.")
+
+
+def test_cards_do_not_guess_duplicate_labels_or_partial_keys():
+    assert not cards(
+        Raster(board(duplicate=True)), Raster(board([1, 0, 2], duplicate=True)), "Match them."
+    )["keys"]
+    assert not cards(Raster(board()), Raster(board([1, 0])), "Match them.")["keys"]
+
+
+def make_exercise(
+    path, blank, solution, prompt, *, other_page=False, include_label=True, next_prompt=False
+):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=660, height=900)
+        page.insert_text((32, 55), f"Question 13\n{prompt}", fontsize=14)
+        page.insert_image(pymupdf.Rect(52, 115, 52 + blank.width, 115 + blank.height), pixmap=blank)
+        if include_label:
+            page.insert_text((32, 130 + blank.height), "Answer:", fontsize=12)
+        top = 149 + blank.height
+        if other_page:
+            page = pdf.new_page(width=660, height=900)
+            top = 26
+        if next_prompt:
+            page.insert_text((32, top), "Question 14\nUse the following diagram.", fontsize=12)
+            top += 60
+        page.insert_image(
+            pymupdf.Rect(64, top, 64 + solution.width, top + solution.height), pixmap=solution
+        )
+        if next_prompt:
+            page.insert_text(
+                (32, top + solution.height + 26), "A. North\nB. South\nAnswer: A", fontsize=12
+            )
+        pdf.save(path)
+
+
+@pytest.mark.parametrize("kind", ["grid", "menu", "placement"])
+def test_pdf_binds_the_blank_and_solution_to_the_same_question(tmp_path, kind):
+    if kind == "grid":
+        left, right = sheet(), sheet([[0], [1], [1]])
+        prompt = "HOTSPOT - Select one per statement."
+        expected = "A,B,B"
+    elif kind == "menu":
+        left, right = lists(), lists([[2], [1]])
+        prompt = "Use the drop-down lists in the answer area."
+        expected = "C,B"
+    else:
+        left, right = board(), board([2, 0, 1])
+        prompt = "DRAG AND DROP the cards in order."
+        expected = "C,A,B"
+    path = tmp_path / "independent.pdf"
+    make_exercise(path, left, right, prompt, other_page=kind != "grid")
+    q = study.parse(str(path))["questions"][0]
+    assert not q["needsReview"] and q["finalAnswer"] == expected
+    exercise = q["activity"]
+    assert exercise["keys"] == [ord(c) - 65 for c in expected.split(",")]
+    assert exercise["blank"]["page"] == 1
+    assert exercise["solved"]["page"] == 1 + (kind != "grid")
+    rect = exercise["blank"]
+    data = study.preview(
+        str(path), rect["page"], rect["top"], rect["bottom"], rect["left"], rect["right"]
+    )
+    assert data.startswith(b"\xff\xd8")
+
+
+@pytest.mark.parametrize("kwargs", [{"include_label": False}, {"next_prompt": True}])
+def test_never_take_a_solution_from_the_next_question_or_an_unlabeled_figure(tmp_path, kwargs):
+    path = tmp_path / "control.pdf"
+    make_exercise(path, sheet(), sheet([[1], [0], [0]]), "HOTSPOT - Choose a column.", **kwargs)
+    q = study.parse(str(path))["questions"][0]
+    assert q["needsReview"] and not q.get("activity", {}).get("keys")
+
+
+def test_exact_answer_still_requires_shared_case_context(tmp_path):
+    path = tmp_path / "control.pdf"
+    make_exercise(path, sheet(), sheet([[1], [0], [0]]), "HOTSPOT - Case study. Read the report.")
+    q = study.parse(str(path))["questions"][0]
+    assert q["needsReview"] and not q["activity"]["keys"]

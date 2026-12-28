@@ -9,17 +9,30 @@ import pymupdf
 from bootstrap import bootstrap_parser_pythonpath
 
 
-def preview(path: str, number: int, top: float = 0, bottom: float | None = None) -> bytes:
+def preview(
+    path: str,
+    number: int,
+    top: float = 0,
+    bottom: float | None = None,
+    left: float = 0,
+    right: float | None = None,
+) -> bytes:
     with pymupdf.open(path) as document:
         if not document.is_pdf or document.needs_pass or not 1 <= number <= len(document):
             raise ValueError("Invalid source page")
         page = document[number - 1]
         bottom = page.rect.height if bottom is None else bottom
+        right = page.rect.width if right is None else right
         if not (
-            math.isfinite(top) and math.isfinite(bottom) and 0 <= top < bottom <= page.rect.height
+            math.isfinite(left)
+            and math.isfinite(right)
+            and 0 <= left < right <= page.rect.width
+            and math.isfinite(top)
+            and math.isfinite(bottom)
+            and 0 <= top < bottom <= page.rect.height
         ):
             raise ValueError("Invalid source window")
-        rect = pymupdf.Rect(0, top, page.rect.width, bottom)
+        rect = pymupdf.Rect(left, top, right, bottom)
         scale = min(2.5, 1650 / max(rect.width, rect.height))
         pixmap = page.get_pixmap(
             matrix=pymupdf.Matrix(scale, scale), alpha=False, clip=rect, annots=False
@@ -49,10 +62,8 @@ def parse(path: str):
 def main():
     pymupdf.TOOLS.mupdf_display_errors(False)
     pymupdf.TOOLS.mupdf_display_warnings(False)
-    if len(sys.argv) == 5:
-        sys.stdout.buffer.write(
-            preview(sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]))
-        )
+    if len(sys.argv) in (5, 7):
+        sys.stdout.buffer.write(preview(sys.argv[1], int(sys.argv[2]), *map(float, sys.argv[3:])))
     elif len(sys.argv) == 3:
         sys.stdout.buffer.write(preview(sys.argv[1], int(sys.argv[2])))
     elif len(sys.argv) == 2:

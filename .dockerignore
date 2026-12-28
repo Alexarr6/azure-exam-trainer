@@ -22,6 +22,8 @@
 !parser/uv.lock
 !parser/study.py
 !parser/regions.py
+!parser/graphics/
+!parser/graphics/*.py
 !parser/bootstrap.py
 !parser/components/
 !parser/components/**/*.py

@@ -21,6 +21,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 COPY parser/pyproject.toml parser/uv.lock ./
 RUN uv sync --no-dev --frozen --no-install-project --no-cache --python /usr/local/bin/python3.12
 COPY parser/bootstrap.py parser/regions.py parser/study.py ./
+COPY parser/graphics/ graphics/
 COPY parser/components/ components/
 COPY parser/bases/ bases/
 COPY parser/prompts/ prompts/
@@ -41,7 +42,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 DATABASE_URL=file:/data/study.
     PYTHONDONTWRITEBYTECODE=1 PARSER_PYTHON=/app/parser/.venv/bin/python PRISMA_QUERY_ENGINE_LIBRARY=/app/engine.so.node \
     TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
 ARG REVISION=local
-LABEL org.opencontainers.image.title="Azure Trainer" org.opencontainers.image.version="0.2.0" org.opencontainers.image.revision=$REVISION
+LABEL org.opencontainers.image.title="Azure Trainer" org.opencontainers.image.version="0.3.0" org.opencontainers.image.revision=$REVISION
 USER 10001:10001
 RUN node --version && /app/parser/.venv/bin/python -B -c "import pymupdf; import sys; sys.path.insert(0,'parser'); import study; study.bootstrap_parser_pythonpath(); import parser_normalizer" \
     && test -r "$TESSDATA_PREFIX/eng.traineddata" && test -r "$TESSDATA_PREFIX/spa.traineddata"

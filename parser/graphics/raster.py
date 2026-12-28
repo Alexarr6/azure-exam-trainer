@@ -1,0 +1,183 @@
+"""Small, bounded raster operations for comparing printed form controls."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from functools import cached_property
+from typing import NamedTuple
+
+import pymupdf
+
+DARK = re.compile(rb"[\x00-\x9a]+")
+MAX_PIXELS = 2_500_000
+
+
+class Box(NamedTuple):
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+    @property
+    def w(self):
+        return self.right - self.left
+
+    @property
+    def h(self):
+        return self.bottom - self.top
+
+    @property
+    def x(self):
+        return (self.right + self.left) / 2
+
+    @property
+    def y(self):
+        return (self.bottom + self.top) / 2
+
+    def grow(self, offset):
+        delta = round(offset)
+        return Box(self.left - delta, self.top - delta, self.right + delta, self.bottom + delta)
+
+    def union(self, other):
+        return Box(
+            min(self.left, other.left),
+            min(self.top, other.top),
+            max(self.right, other.right),
+            max(self.bottom, other.bottom),
+        )
+
+
+@dataclass(frozen=True)
+class Signature:
+    aspect: float
+    ink: set[int]
+
+    def similarity(self, other):
+        if not other or not self.ink or not other.ink:
+            return 0
+        ratio = min(self.aspect, other.aspect) / max(self.aspect, other.aspect)
+        return ratio * 2 * len(self.ink & other.ink) / (len(self.ink) + len(other.ink))
+
+
+class Raster:
+    def __init__(self, pixels):
+        if not 0 < pixels.width * pixels.height <= MAX_PIXELS:
+            raise ValueError("Image too large for verification")
+        if pixels.alpha:
+            pixels = pymupdf.Pixmap(pixels, 0)
+        if pixels.n != 3:
+            pixels = pymupdf.Pixmap(pymupdf.csRGB, pixels)
+        self.w, self.h = pixels.width, pixels.height
+        self.rgb = pixels.samples
+        self.gray = pymupdf.Pixmap(pymupdf.csGRAY, pixels).samples
+
+    def clip(self, rect):
+        return Box(
+            max(0, rect.left), max(0, rect.top), min(self.w, rect.right), min(self.h, rect.bottom)
+        )
+
+    def location(self, rect):
+        r = self.clip(rect)
+        return [
+            round(v, 6)
+            for v in (r.left / self.w, r.top / self.h, r.right / self.w, r.bottom / self.h)
+        ]
+
+    def rows(self, rect):
+        r = self.clip(rect)
+        for y in range(r.top, r.bottom):
+            yield self.gray[y * self.w + r.left : y * self.w + r.right]
+
+    def ink(self, rect):
+        return sum(m.end() - m.start() for row in self.rows(rect) for m in DARK.finditer(row))
+
+    def color(self, rect):
+        """Measure chromatic coverage without assuming an answer color."""
+        r = self.clip(rect)
+        if r.w <= 0 or r.h <= 0:
+            return 0
+        marked = 0
+        for y in range(r.top, r.bottom):
+            start = (y * self.w + r.left) * 3
+            row = self.rgb[start : start + 3 * r.w]
+            for a, b, c in zip(row[::3], row[1::3], row[2::3]):
+                if max(a, b, c) - min(a, b, c) >= 20:
+                    marked += 1
+        return marked / (r.w * r.h)
+
+    def signature(self, rect, *, trim_rules=False):
+        """Compare foreground shapes independent of page offset and image scale."""
+        r = self.clip(rect)
+        if r.w < 3 or r.h < 3:
+            return None
+        ink = []
+        for y, line in enumerate(self.rows(r)):
+            for region in DARK.finditer(line):
+                if trim_rules and region.end() - region.start() >= r.w * 0.6:
+                    continue
+                ink.append((region.start(), region.end(), y))
+                if len(ink) > 30000:
+                    return None
+        if not ink:
+            return None
+        left = min(i[0] for i in ink)
+        width = max(i[1] for i in ink) - left
+        top = ink[0][2]
+        height = ink[-1][2] - top + 1
+        if width < 3 or height < 3:
+            return None
+        cells = set()
+        for x, end, y in ink:
+            start = (x - left) * 60 // width
+            last = ((end - left) * 60 - 1) // width
+            for line in range((y - top) * 10 // height, ((y - top + 1) * 10 - 1) // height + 1):
+                cells.update(range(60 * line + start, 60 * line + last + 1))
+        return Signature(width / height, cells)
+
+    @cached_property
+    def components(self):
+        """Label 8-connected ink by joining neighboring row spans with bounded work."""
+        parents = []
+        boxes = []
+        previous = []
+
+        def root(i):
+            while parents[i] != i:
+                parents[i] = parents[parents[i]]
+                i = parents[i]
+            return i
+
+        for y in range(self.h):
+            runs = []
+            offset = 0
+            for match in DARK.finditer(self.gray, y * self.w, (y + 1) * self.w):
+                left, right = match.start() - y * self.w, match.end() - y * self.w
+                while offset < len(previous) and previous[offset][1] < left:
+                    offset += 1
+                current = None
+                box = Box(left, y, right, y + 1)
+                i = offset
+                while i < len(previous) and previous[i][0] <= right:
+                    other = root(previous[i][2])
+                    if current is None:
+                        current = other
+                    elif current != other:
+                        parents[other] = current
+                        box = box.union(boxes[other])
+                    i += 1
+                if current is None:
+                    current = len(boxes)
+                    if current > 15000:
+                        return []
+                    boxes.append(box)
+                    parents.append(current)
+                else:
+                    boxes[current] = boxes[current].union(box)
+                runs.append((left, right, current))
+            previous = runs
+        return [box for i, box in enumerate(boxes) if parents[i] == i]
+
+
+def similar(a, b, minimum=0.76):
+    return bool(a and b and a.similarity(b) >= minimum)
