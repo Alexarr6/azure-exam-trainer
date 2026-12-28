@@ -255,12 +255,19 @@ def enrich_questions(path, sources, payload):
     images = {}
     tessdata = os.getenv("TESSDATA_PREFIX")
     with pymupdf.open(path) as pdf:
-        for i, (source, q) in enumerate(zip(sources, questions, strict=True)):
-            next_marker = sources[i + 1].marker if i + 1 < len(sources) else None
+        for source, q in zip(sources, questions, strict=True):
             try:
-                _enrich(pdf, source, q, images, tessdata, budget, next_marker)
+                _enrich(pdf, source, q, images, tessdata, budget, source.boundary)
             except (RuntimeError, ValueError, OverflowError, pymupdf.mupdf.FzErrorBase):
                 payload["metrics"]["warnings"].append(
                     f"Page {source.page_number}: source recovery unavailable"
                 )
+    resolved = {
+        f"Page {q['sourcePage']}: question {q['sourceOrdinal']} has no options"
+        for q in questions
+        if q["options"]
+    }
+    payload["metrics"]["warnings"] = [
+        w for w in payload["metrics"]["warnings"] if w not in resolved
+    ]
     payload["metrics"]["lowConfidenceCount"] = sum(q["needsReview"] for q in questions)

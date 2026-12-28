@@ -37,6 +37,7 @@ class QuestionCandidate:
     ocr: bool = False
     marker: CanonicalBlock | None = None
     multiple_columns: bool = False
+    boundary: CanonicalBlock | None = None
 
 
 def _header(text: str, explicit_mode: bool):
@@ -265,6 +266,8 @@ def segment_question_candidates(
             marker = (None, line.text)
         if marker:
             number, body = marker
+            if current:
+                current.boundary = line
             current = QuestionCandidate(line.page_number, [], number, marker=line)
             has_choices = False
             candidates.append(current)
