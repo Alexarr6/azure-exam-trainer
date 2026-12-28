@@ -81,6 +81,33 @@ describe('private question bank', () => {
     expect(buildBank([weak,{ ...strong,documentId:weak.documentId }]).records[0].needsReview).toBe(true);
   });
 
+  it('blocks disagreements with literal solution sheets even when another document has a key', () => {
+    const direct = row('a', 'B');
+    const opposite = solution('z', 'Blue');
+    const { conflicts, playable } = buildBank([opposite, direct]);
+    expect(conflicts).toBe(1);
+    expect(playable).toHaveLength(0);
+    expect(buildBank([direct,solution('z','Taupe')]).playable).toHaveLength(1);
+  });
+
+  it('withholds matching conflicting readings and does not inherit keys from a partial exercise', () => {
+    const clean = row('a','C');
+    const internal = { ...row('b',null), flags:['conflicting-keys','ambiguous-key'] };
+    expect(buildBank([clean,internal]).playable).toHaveLength(0);
+    expect(buildBank([internal]).conflicts).toBe(1);
+    const sameFile = { ...row('c',null), documentId:clean.documentId };
+    expect(buildBank([clean,sameFile]).records[1].linked).toBeUndefined();
+    const duplicate = row('d','C');
+    expect(buildBank([clean,sameFile,duplicate]).records[1].linked?.id).toBe(duplicate.documentId);
+  });
+
+  it('never promotes a key from text with missing answer labels or empty options', () => {
+    const direct = row('a','B');
+    expect(canGrade({...direct, questionText:'  '})).toBe(false);
+    expect(canGrade({...direct, options:direct.options.map((o,i) => i ? o : {...o, text:''})})).toBe(false);
+    expect(canGrade({...direct, options:[direct.options[1],direct.options[2]]})).toBe(false);
+  });
+
   it('requires an exhibit and rejects arbitrary source windows', () => {
     expect(canGrade({...row('a','C'), requiredExcerpt:true})).toBe(false);
     expect(sourceWindows([{code:'source-windows',windows:[{page:0,top:2,bottom:3}]}])).toEqual([]);

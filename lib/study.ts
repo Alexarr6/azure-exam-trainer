@@ -1,4 +1,4 @@
-import type { Correction } from '@/lib/review';
+import { optionLabel, type Correction } from '@/lib/review';
 
 export type Origin = { id: string; title: string; page: number | null; ordinal: number };
 
@@ -41,14 +41,16 @@ export function studyQuestion({ confidenceReasons, ...fields }: Omit<StudyQuesti
 export function canGrade(question: StudyQuestion) {
   if (question.needsReview || !question.finalAnswer || question.options.length < 2) return false;
   if (question.requiredExcerpt && !question.excerptCount) return false;
+  if (!question.questionText.trim() || question.options.some((option, i) =>
+    !option.text.trim() || option.label !== optionLabel(i))) return false;
+  if (new Set(question.options.map(option => option.text.normalize().trim().replace(/\s+/g,' '))).size !== question.options.length) return false;
   if (question.revision && question.revision.kind !== 'choice') {
     return question.revision.rows.length === question.revision.keys.length &&
       question.revision.keys.every(key => question.options.some(o => o.label === key));
   }
   const keys = question.finalAnswer.split(/[,/ ]+/).filter(Boolean);
   const correct = question.options.filter(option => option.isCorrect);
-  if (new Set(question.options.map(option => option.label)).size !== question.options.length ||
-      new Set(keys).size !== keys.length) return false;
+  if (new Set(keys).size !== keys.length) return false;
   return correct.length > 0 && keys.length === correct.length && correct.every(option => keys.includes(option.label));
 }
 
@@ -103,7 +105,12 @@ export function saveProgress(attempts: Attempts, current: string) {
 
 export function reviewMessage(question: StudyQuestion) {
   const { flags } = question;
-  if (flags.includes('library-conflict')) return 'Otro PDF de la biblioteca da una solución distinta para el mismo enunciado y las mismas opciones.';
+  if (flags.includes('library-conflict')) {
+    if (flags.includes('conflicting-keys') || question.conflicts?.some(c => c.id === question.documentId)) {
+      return 'Hay distintas soluciones en este PDF. Compara los enunciados, las opciones y las claves.';
+    }
+    return 'Otro PDF de la biblioteca da una solución distinta para el mismo enunciado y las mismas opciones.';
+  }
   if (flags.includes('region-ocr')) return 'Opciones recuperadas por OCR. Contrasta el texto y la clave antes de confirmar.';
   if (flags.includes('superseded')) return 'Se ha comprobado otra solución con una referencia. Consulta la corrección del banco.';
   if (flags.includes('visual-context') || flags.includes('case-context')) return 'Consulta la página original para ver el caso, la tabla o la imagen.';

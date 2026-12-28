@@ -72,11 +72,11 @@ function keyText(value: string) {
 
 function claimsFor(items: StudyQuestion[], solutions: StudyQuestion[]) {
   const claims = items.filter(canGrade).sort(preference).map(q => ({ q, key: selectedKey(q) }));
-  const target = items.find(eligibleForJoin);
+  const target = items.find(eligibleForJoin) ?? claims[0]?.q;
   if (!target || items.some(q => q.revision || q.requiredExcerpt)) return claims;
   const choices = new Map<string, string[]>();
   for (const option of target.options) record(choices, keyText(option.text), option.label);
-  for (const q of solutions) {
+  for (const q of [...solutions].sort(preference)) {
     if (items.some(item => item.documentId === q.documentId) || !q.finalAnswer || /^[A-J](?:[ ,/]*[A-J])*$/i.test(q.finalAnswer)) continue;
     const matches = choices.get(keyText(q.finalAnswer));
     if (matches?.length === 1) claims.push({ q, key: matches[0] });
@@ -86,29 +86,28 @@ function claimsFor(items: StudyQuestion[], solutions: StudyQuestion[]) {
 
 function applyClaims(items: StudyQuestion[], solutions: StudyQuestion[]) {
   const claims = claimsFor(items, solutions);
-  if (!claims.length) return;
+  const inconsistent = items.filter(q => q.flags.includes('conflicting-keys'));
   const verified = claims.filter(c => c.q.revision?.url);
   const candidates = verified.length ? verified : claims;
-  const conflict = new Set(candidates.map(c => c.key)).size > 1;
-  const { q: basis, key } = candidates[0];
-  const native = claims.find(c => !c.q.revision && c.q.options.length);
+  const conflict = (!verified.length && inconsistent.length > 0) || new Set(candidates.map(c => c.key)).size > 1;
   for (const item of items) {
     const missing = eligibleForJoin(item);
+    const donor = candidates.find(({ q }) =>
+      q.documentId !== item.documentId && !q.revision && !q.requiredExcerpt);
     const recovered = item.flags.length === 1 && item.flags[0] === 'region-ocr' &&
-      native && native.q.documentId !== item.documentId && selectedKey(item) === native.key;
-    if (!canGrade(item) && !missing && !recovered) continue;
-    if (conflict || (verified.length && item !== basis && selectedKey(item) !== key)) {
+      donor && donor.q.options.length > 0 && selectedKey(item) === donor.key;
+    if (!canGrade(item) && !missing && !recovered && !inconsistent.includes(item)) continue;
+    if (conflict || (verified.length && selectedKey(item) !== verified[0].key)) {
       item.flags = [...item.flags, conflict ? 'library-conflict' : 'superseded'];
-      item.conflicts = claims.filter(c => c.q.id !== item.id && c.key !== selectedKey(item))
-        .slice(0, 4).map(c => origin(c.q));
+      const different = claims.filter(c => c.key !== selectedKey(item)).map(c => c.q);
+      item.conflicts = [...different, ...inconsistent].filter(q => q.id !== item.id).slice(0, 4).map(origin);
       item.needsReview = true;
       continue;
     }
-    if (!missing && !recovered) continue;
-    if (basis.documentId === item.documentId || basis.revision || basis.requiredExcerpt) continue;
-    item.linked = origin(basis);
-    item.finalAnswer = key;
-    item.options = item.options.map(o => ({ ...o, isCorrect: key.split(',').includes(o.label) }));
+    if (!donor || (!missing && !recovered)) continue;
+    item.linked = origin(donor.q);
+    item.finalAnswer = donor.key;
+    item.options = item.options.map(o => ({ ...o, isCorrect: donor.key.split(',').includes(o.label) }));
     item.needsReview = false;
     item.flags = [];
   }
