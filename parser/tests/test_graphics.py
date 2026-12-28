@@ -354,3 +354,87 @@ def test_a_missing_box_cannot_silently_drop_a_step():
 def test_printed_card_count_must_agree_with_the_complete_answer():
     result = cards(Raster(board()), Raster(board([2, 0, 3])), "Which four steps, in order?")
     assert not result or not result["keys"]
+
+
+def tray(
+    keys=(),
+    *,
+    compact=False,
+    lose_source=False,
+    shift=0,
+    placeholders=False,
+    swapped=False,
+    omit_destinations=False,
+    wrong_token=False,
+    replace_first=False,
+    strip=False,
+):
+    names = ["Peach", "Multigrain toast", "Fresh water", "Apple pie"]
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=(274 if strip else 660) + shift, height=320)
+
+        def block(x, y, text):
+            page.draw_rect((x, y, x + 212, y + 44), color=(0.42, 0.65, 0.82), width=2)
+            if text:
+                page.insert_text((x + 10, y + 28), text, fontsize=14)
+
+        if not strip:
+            for i, token in enumerate(names):
+                label = None if (i in keys and lose_source) else token
+                if i == 0 and replace_first:
+                    label = "Cantaloupe"
+                block(20 + shift, 42 + i * 60, label)
+        if keys or not omit_destinations:
+            for j in range(len(keys) or 3):
+                y = 42 + j * 60
+                if not compact:
+                    day = ["Monday", "Wednesday", "Saturday"][2 - j if swapped else j]
+                    page.insert_text((288 + shift, y + 30), day, fontsize=14)
+                title = names[keys[j]] if keys else ("Dish" if placeholders else None)
+                if keys and wrong_token and j == 1:
+                    title = "Iced tea"
+                block((32 if strip else 406) + shift, y, title)
+        return Raster(page.get_pixmap())
+
+
+def test_a_repeated_placeholder_is_not_a_completed_destination():
+    raw = tray(placeholders=True)
+    paired = cards(raw, tray([2, 0, 2]), "Drag each item to its day.")
+    assert paired and paired["kind"] == "match" and paired["keys"] == [2, 0, 2]
+    result = cards(raw, tray([2, 0, 2], swapped=True), "Drag each item to its day.")
+    assert not result or not result["keys"]
+
+
+def test_a_moved_source_may_disappear_but_other_labels_must_not_change():
+    raw = tray()
+    matched = cards(raw, tray([2, 1, 3], lose_source=True), "Match the labels.")
+    assert matched and matched["keys"] == [2, 1, 3]
+    for changes in [dict(replace_first=True), dict(wrong_token=True)]:
+        result = cards(raw, tray([2, 1, 3], lose_source=True, **changes), "Match the labels.")
+        assert not result or not result["keys"]
+
+
+def test_justify_empty_space_from_the_source_column_instead_of_image_padding():
+    raw = tray(omit_destinations=True, compact=True)
+    paired = cards(raw, tray([0, 2, 1], shift=82, compact=True), "Arrange these three in order.")
+    assert paired and paired["keys"] == [0, 2, 1]
+    assert paired["slots"][0][0][0] == pytest.approx(406 / 660, abs=0.01)
+
+
+def test_an_answer_only_column_requires_a_known_ordinal_frame():
+    raw = tray(compact=True)
+    strip = tray([1, 0, 2], strip=True, compact=True)
+    paired = cards(raw, strip, "Which three should appear in sequence?")
+    assert paired and paired["keys"] == [1, 0, 2]
+    for request in ["Drag each item to its day.", "Which four should appear in sequence?"]:
+        result = cards(raw, strip, request)
+        assert not result or not result["keys"]
+
+
+def test_do_not_interpret_purpose_as_an_ordered_sequence():
+    result = cards(
+        tray(omit_destinations=True, compact=True),
+        tray([3, 1, 2], compact=True),
+        "In order to prepare breakfast, choose three ingredients in any order.",
+    )
+    assert result and result["kind"] == "subset" and result["keys"] == [3, 1, 2]

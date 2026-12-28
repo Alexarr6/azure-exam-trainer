@@ -4,35 +4,40 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from statistics import median
 
 from .raster import Box, Raster, similar
 
 SEQUENCE = re.compile(
-    r"\b(?:sequence|in order|correct order|orden correcto|en orden|secuencia)\b", re.I
+    r"\b(?:sequence|in order(?!\s+to\b)|correct order|which order|orden correcto|en orden|secuencia)\b",
+    re.I,
+)
+UNORDERED = re.compile(
+    r"\b(?:any order|order (?:is )?(?:irrelevant|not important)|cualquier orden|sin orden)\b", re.I
 )
 SUBSET = re.compile(
-    r"\b(?:select|which|choose|elige|selecciona|qué)\s+(two|three|four|dos|tres|cuatro|[2-9])\b",
+    r"\b(?:select|which|choose|elige|selecciona|qué)\s+(two|three|four|five|six|seven|eight|nine|ten|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|10|[2-9])\b",
     re.I,
 )
 
 
-def _boxed_columns(image: Raster):
+def _boxed_columns(image: Raster, *, strip=False):
     """A pale edge can be the only indication that a whole step exists."""
     columns = defaultdict(list)
     for rect in image.connected(re.compile(rb"[\x00-\xeb]+")):
-        if not image.w * 0.14 <= rect.w <= image.w * 0.58 or not 12 <= rect.h <= rect.w * 0.85:
+        if (
+            not image.w * 0.14 <= rect.w <= image.w * (1 if strip else 0.58)
+            or not 12 <= rect.h <= rect.w * 0.85
+        ):
             continue
         band = max(2, round(rect.h * 0.14))
         sides = [Box(x, rect.top, x + band, rect.bottom) for x in (rect.left, rect.right - band)]
         ends = [Box(rect.left, y, rect.right, y + band) for y in (rect.top, rect.bottom - band)]
-        if not all(
-            sum(min(row) <= 235 for row in image.rows(side)) >= rect.h * 0.78 for side in sides
-        ):
-            continue
-        if not all(
-            max(sum(c <= 235 for c in row) for row in image.rows(end)) >= rect.w * 0.78
-            for end in ends
-        ):
+        coverage = [sum(min(row) <= 235 for row in image.rows(side)) / rect.h for side in sides]
+        coverage.extend(
+            sum(min(line) <= 235 for line in zip(*image.rows(end))) / rect.w for end in ends
+        )
+        if sum(value >= 0.78 for value in coverage) < 3:
             continue
         key = next((x for x in columns if abs(x - rect.x) < rect.w * 0.04), rect.x)
         columns[key].append(rect)
@@ -55,7 +60,7 @@ def _boxed_columns(image: Raster):
 
 
 def _text(image, card):
-    return image.signature(card.grow(-max(3, round(card.h * 0.1))))
+    return image.signature(card.grow(-max(3, round(card.h * 0.1))), trim_rules=True)
 
 
 def _lookup(tokens, label):
@@ -72,66 +77,128 @@ def _requested_count(prompt):
     if not match:
         return None
     number = match[1].lower()
-    return (
-        int(number)
-        if number.isdigit()
-        else {"two": 2, "dos": 2, "three": 3, "tres": 3, "four": 4, "cuatro": 4}[number]
-    )
+
+    if number.isdigit():
+        return int(number)
+    for words in (
+        "two three four five six seven eight nine ten",
+        "dos tres cuatro cinco seis siete ocho nueve diez",
+    ):
+        if number in words.split():
+            return words.split().index(number) + 2
+
+
+def _unfilled(blank, destinations, labels):
+    fields = [_text(blank, box) for box in destinations]
+    if not any(fields):
+        return True
+    if not all(fields) or any(_lookup(labels, field) is not None for field in fields):
+        return False
+    return all(similar(fields[0], field, 0.8) for field in fields[1:])
+
+
+def _project(tokens, repeated, filled):
+    """Align the decks even when a solution screenshot has wider margins."""
+    scale = median(a.w / b.w for a, b in zip(tokens, repeated))
+    x = median(a.x - scale * b.x for a, b in zip(tokens, repeated))
+    y = median(a.y - scale * b.y for a, b in zip(tokens, repeated))
+    if any(
+        max(abs(a.x - scale * b.x - x), abs(a.y - scale * b.y - y)) > a.h * 0.3
+        for a, b in zip(tokens, repeated)
+    ):
+        return []
+    return [
+        Box(
+            round(x + r.left * scale),
+            round(y + r.top * scale),
+            round(x + r.right * scale),
+            round(y + r.bottom * scale),
+        )
+        for r in filled
+    ]
+
+
+def _same_destinations(blank, solution, columns, solved):
+    def title(image, groups, i):
+        rect = groups[1][i]
+        return image.signature(
+            Box(max(r.right for r in groups[0]) + 2, rect.top, rect.left - 2, rect.bottom)
+        )
+
+    for i in range(len(columns[1])):
+        a, b = title(blank, columns, i), title(solution, solved, i)
+        if (a or b) and not similar(a, b, 0.80):
+            return False
+    return True
+
+
+def _resolve(blank, solution, columns, labels, ordered, count):
+    tokens = columns[0]
+    destinations = columns[1] if len(columns) == 2 else []
+    solved = _boxed_columns(solution, strip=True)
+    if not solved or (count is not None and count != len(solved[-1])):
+        return None
+    filled = solved[-1]
+    if destinations and len(filled) != len(destinations):
+        return None
+    keys = [_lookup(labels, _text(solution, box)) for box in filled]
+    if None in keys or (ordered and len(set(keys)) != len(keys)):
+        return None
+    if len(solved) == 1:
+        if ordered and count == len(destinations) and all(b.w > solution.w * 0.6 for b in filled):
+            return destinations, keys
+        return None
+    repeated = solved[0]
+    if len(repeated) != len(tokens):
+        return None
+    for i, box in enumerate(repeated):
+        text = _text(solution, box)
+        if not text and i in keys:
+            continue
+        if not similar(labels[i], text, 0.84):
+            return None
+    projected = _project(tokens, repeated, filled)
+    if not projected:
+        return None
+    if destinations:
+        if any(
+            abs(a.y - b.y) > a.h * 0.35 or abs(a.x - b.x) > a.w * 0.1
+            for a, b in zip(destinations, projected)
+        ):
+            return None
+        if not _same_destinations(blank, solution, columns, solved):
+            return None
+        return destinations, keys
+    if len(set(keys)) != len(keys) or (not ordered and not count):
+        return None
+    if any(
+        rect != blank.clip(rect) or rect.left <= max(t.right for t in tokens) or _text(blank, rect)
+        for rect in projected
+    ):
+        return None
+    return projected, keys
 
 
 def cards(blank: Raster, solution: Raster | None, prompt: str):
     columns = _boxed_columns(blank)
-    if not 1 <= len(columns) <= 2:
+    if not columns:
         return None
     tokens = columns[0]
     labels = [_text(blank, box) for box in tokens]
-    if not all(labels):
-        return None
     destinations = columns[1] if len(columns) == 2 else []
-    if any(_text(blank, box) for box in destinations):
+    if not all(labels) or not _unfilled(blank, destinations, labels):
         return None
-    ordered = bool(SEQUENCE.search(prompt))
+    ordered = bool(SEQUENCE.search(prompt) and not UNORDERED.search(prompt))
     kind = "sequence" if ordered else "match"
-    solved = _boxed_columns(solution) if solution else []
-    keys = []
-    if len(solved) == 2 and len(tokens) == len(solved[0]):
-        repeated, filled = solved
-        if not all(
-            similar(label, _text(solution, other), 0.84) for label, other in zip(labels, repeated)
-        ):
-            return None
-        keys = [_lookup(labels, _text(solution, box)) for box in filled]
-        if None in keys or (ordered and len(set(keys)) != len(keys)):
-            keys = []
-        if destinations:
-            if len(filled) != len(destinations) or any(
-                abs(a.y / blank.h - b.y / solution.h) > min(a.h / blank.h * 0.35, 0.04)
-                for a, b in zip(destinations, filled)
-            ):
-                keys = []
-        elif (
-            keys
-            and len(set(keys)) == len(keys)
-            and (ordered or _requested_count(prompt) == len(keys))
-        ):
-            destinations = [
-                Box(
-                    round(b.left * blank.w / solution.w),
-                    round(b.top * blank.h / solution.h),
-                    round(b.right * blank.w / solution.w),
-                    round(b.bottom * blank.h / solution.h),
-                )
-                for b in filled
-            ]
-            if any(_text(blank, box) for box in destinations):
-                return None
-            if not ordered:
-                kind = "subset"
     count = _requested_count(prompt)
+    result = _resolve(blank, solution, columns, labels, ordered, count) if solution else None
+    keys = []
+    if result:
+        if not destinations and not ordered:
+            kind = "subset"
+        destinations, keys = result
     if not destinations:
         return None
-    if count is not None and count != len(destinations):
-        keys = []
     return {
         "kind": kind,
         "keys": keys,
