@@ -503,3 +503,24 @@ describe('opt-in rereading', () => {
       options:['Blue','Orange'], rows:[], keys:['B'], url:'', evidence:''})).toBe(false);
   });
 });
+
+it('keeps the catalog readable beyond a thousand questions across documents', async () => {
+  const { catalog } = await import('@/lib/catalog');
+  const source = await prisma.document.create({data:{
+    title:'Many', fileName:'many.pdf', sha256:'large-set', examCode:'synthetic', filePath:'many.pdf',
+    pageCount:250, detectedCount:1152,
+  }});
+  await prisma.question.createMany({
+    data: Array.from({length:1152}, (_, n)=>({
+      documentId: source.id, sourceOrdinal:n+1, sourcePage:1+Math.floor(n/5),
+      fingerprint:'demo-'+n, questionText:'Which badge belongs in box '+n+'?', needsReview:false, finalAnswer:'A',
+    })),
+  });
+  const rows = await prisma.question.findMany({where:{documentId:source.id},select:{id:true}});
+  await prisma.option.createMany({data:rows.flatMap(row=>['Red','Blue'].map((text,index) => ({
+    questionId:row.id,label:'AB'[index],text,displayOrder:index+1,isCorrect:index===0,
+  })))});
+  const result = await catalog();
+  expect(result.document(source.id)?.uniqueCount).toBe(1152);
+  expect(result.banks.find(b=>b.name==='SYNTHETIC')?.playable).toHaveLength(1152);
+});

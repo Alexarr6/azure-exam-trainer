@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     if (existing && existing.status !== 'parse_failed' && existing.detectedCount > 0) {
       const warnings = existing.notes?.split('\n')
         .filter(line => /^Pages (?:read with OCR|without readable text): \d+$/.test(line));
-      return result(existing, warnings);
+      return await result(existing, warnings);
     }
 
     const filePath = await persistUpload(bytes);
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
       payload,
     });
     pending = null;
-    return result(document, payload.metrics.warnings);
+    return await result(document, payload.metrics.warnings);
   } catch {
     return problem('No se pudo guardar el documento. Vuelve a intentarlo.', 500);
   } finally {

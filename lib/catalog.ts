@@ -5,26 +5,43 @@ import { optionLabel, savedCorrection } from '@/lib/review';
 import { applyReading } from '@/lib/reading';
 import { canGrade, studyQuestion, type StudyQuestion } from '@/lib/study';
 
-const selection = {
+const documentFields = {
   id: true, title: true, examCode: true, fileName: true, pageCount: true, createdAt: true,
   notes: true, parserVersion: true,
-  questions: {
-    select: {
-      id: true, sourceOrdinal: true, sourcePage: true, questionText: true,
-      explanation: true, referencesRaw: true, finalAnswer: true, needsReview: true,
-      confidenceReasons: true, updatedAt: true,
-      options: {
-        orderBy: { displayOrder: 'asc' },
-        select: { id: true, label: true, text: true, isCorrect: true },
-      },
-    },
-    orderBy: { sourceOrdinal: 'asc' },
-  },
 } satisfies Prisma.DocumentSelect;
 
-type Snapshot = Prisma.DocumentGetPayload<{ select: typeof selection }>;
+const questionFields = {
+  id: true, documentId: true, sourceOrdinal: true, sourcePage: true, questionText: true,
+  explanation: true, referencesRaw: true, finalAnswer: true, needsReview: true,
+  confidenceReasons: true, updatedAt: true,
+} satisfies Prisma.QuestionSelect;
 
-function project(doc: Snapshot, row: Snapshot['questions'][number]): StudyQuestion {
+type Source = Prisma.DocumentGetPayload<{ select: typeof documentFields }>;
+type Row = Prisma.QuestionGetPayload<{ select: typeof questionFields }> & { options: StudyQuestion['options'] };
+
+async function snapshot() {
+  const [documents, questions, options] = await prisma.$transaction([
+    prisma.document.findMany({ select: documentFields, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] }),
+    prisma.question.findMany({ select: questionFields, orderBy: { sourceOrdinal: 'asc' } }),
+    prisma.option.findMany({
+      select: { id: true, questionId: true, label: true, text: true, isCorrect: true },
+      orderBy: { displayOrder: 'asc' },
+    }),
+  ]);
+
+  const rows = new Map<string, Row>();
+  const sources = new Map<string, Row[]>();
+  for (const question of questions) {
+    const row: Row = { ...question, options: [] };
+    rows.set(row.id, row);
+    if (!sources.has(row.documentId)) sources.set(row.documentId, []);
+    sources.get(row.documentId)!.push(row);
+  }
+  for (const { questionId, ...option } of options) rows.get(questionId)?.options.push(option);
+  return documents.map(doc => ({ ...doc, questions: sources.get(doc.id) ?? [] }));
+}
+
+function project(doc: Source, row: Row): StudyQuestion {
   const { updatedAt, ...fields } = row;
   const question = applyReading(studyQuestion(fields), row.confidenceReasons);
   question.version = updatedAt.toISOString();
@@ -45,7 +62,7 @@ function project(doc: Snapshot, row: Snapshot['questions'][number]): StudyQuesti
 }
 
 export async function catalog() {
-  const sources = await prisma.document.findMany({ select: selection, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] });
+  const sources = await snapshot();
   const grouped = new Map<string, StudyQuestion[]>();
   for (const doc of sources) {
     const name = groupName(doc.examCode);
