@@ -1,3 +1,4 @@
+import { formatCounts } from '@/lib/formats';
 import type { Prisma } from '@prisma/client';
 import { buildBank, groupName, uniqueQuestions } from '@/lib/bank';
 import { prisma } from '@/lib/prisma';
@@ -86,11 +87,12 @@ export async function catalog() {
   const documents = sources.map(doc => {
     const questions = rows.get(doc.id) ?? [];
     const conflicts = questions.filter(q => q.flags.includes('library-conflict')).length;
+    const unique = uniqueQuestions(questions);
     return {
       id: doc.id, title: doc.title, fileName: doc.fileName, pageCount: doc.pageCount, createdAt: doc.createdAt,
       group: groupName(doc.examCode), version: doc.parserVersion,
       detectedCount: questions.length,
-      conflicts, uniqueCount: uniqueQuestions(questions).length,
+      conflicts, uniqueCount: unique.length, formats: formatCounts(unique),
       lowConfidenceCount: questions.filter(q => !canGrade(q)).length,
     };
   });
@@ -111,6 +113,7 @@ export async function librarySummary() {
     documents,
     banks: banks.map(({ title, id, name, records, playable, groups, conflicts, documents }) => ({
       title, id, name, groups, conflicts, documents, count: records.length, uniqueCount: playable.length,
+      formats: formatCounts(playable), manual: playable.filter(q => q.revision).length,
       linked: records.filter(q => q.linked).length,
       review: records.filter(q => !canGrade(q)).length,
     })),

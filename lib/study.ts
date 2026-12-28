@@ -1,3 +1,4 @@
+import { questionFormat, type Format } from '@/lib/formats';
 import { formKind, optionCount, type Activity } from '@/lib/activity';
 import { optionLabel, type Correction } from '@/lib/review';
 
@@ -32,7 +33,7 @@ export type StudyQuestion = {
 
 export type Answer = { selected: string[]; outcome: 'right' | 'wrong' | 'review' };
 export type Attempts = Record<string, Answer>;
-export type Filter = 'all' | 'pending' | 'right' | 'wrong' | 'review' | 'conflict';
+export type Filter = 'all' | 'pending' | 'right' | 'wrong' | 'review' | 'conflict' | 'unscored-graphic' | Format;
 
 export function studyQuestion({ confidenceReasons, ...fields }: Omit<StudyQuestion, 'flags'> & { confidenceReasons: unknown }): StudyQuestion {
   const flags = Array.isArray(confidenceReasons) ? confidenceReasons.flatMap(reason =>
@@ -99,7 +100,10 @@ export function matchesFilter(question: StudyQuestion, answer: Answer | undefine
   if (filter === 'pending') return !answer;
   if (filter === 'review') return !canGrade(question);
   if (filter === 'conflict') return question.flags.includes('library-conflict');
-  return answer?.outcome === filter;
+  if (filter === 'wrong' || filter === 'right') return answer?.outcome === filter;
+  const format = questionFormat(question);
+  if (filter === 'unscored-graphic') return (format === 'hotspot' || format === 'placement') && !canGrade(question);
+  return filter === format;
 }
 
 export function readProgress(questions: StudyQuestion[], value: string | null) {
@@ -138,6 +142,7 @@ export function reviewMessage(question: StudyQuestion) {
     }
     return 'Otro PDF de la biblioteca da una solución distinta para el mismo enunciado y las mismas opciones.';
   }
+  if (flags.includes('ambiguous-copy')) return 'Varias preguntas comparten esta imagen y parte del enunciado. Revisa el contexto del PDF.';
   if (flags.includes('region-ocr')) return 'Opciones recuperadas por OCR. Contrasta el texto y la clave antes de confirmar.';
   if (flags.includes('superseded')) return 'Se ha comprobado otra solución con una referencia. Consulta la corrección del banco.';
   if (question.activity && !question.activity.keys.length) {

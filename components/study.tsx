@@ -3,6 +3,7 @@
 import { useMemo, useSyncExternalStore, useRef, useState } from 'react';
 import Link from 'next/link';
 import { QuestionReview } from '@/components/question-review';
+import { formats, formatNames } from '@/lib/formats';
 import { Icon } from '@/components/ui';
 import { matchesFilter, readProgress, saveProgress, type Attempts, type Filter, type StudyQuestion } from '@/lib/study';
 
@@ -10,6 +11,8 @@ const filters: { id: Filter; label: string }[] = [
   { id: 'all', label: 'Todas' }, { id: 'pending', label: 'Pendientes' },
   { id: 'wrong', label: 'Falladas' }, { id: 'right', label: 'Acertadas' },
   { id: 'review', label: 'Sin nota' }, { id: 'conflict', label: 'En conflicto' },
+  { id:'unscored-graphic', label:'Interactivas sin nota' },
+  ...formats.map(id => ({ id, label:formatNames[id] })),
 ];
 
 type Props = {
@@ -60,7 +63,7 @@ function Session({ questions, documentId, pages, practice = false, storageKey, i
 
   const indexes = questions.map((_, i) => i);
   const matching = (mode: Filter) => indexes.filter(i => matchesFilter(questions[i], attempts[questions[i].id], mode));
-  const filter = (chosenFilter === 'conflict' || chosenFilter === 'review') && !matching(chosenFilter).length ? 'all' : chosenFilter;
+  const filter = !['all','right','wrong','pending'].includes(chosenFilter) && !matching(chosenFilter).length ? 'all' : chosenFilter;
   const visible = matching(filter);
   const previous = visible.filter(i => i < index).at(-1);
   const next = visible.find(i => i > index);
@@ -122,8 +125,10 @@ function Session({ questions, documentId, pages, practice = false, storageKey, i
         <button className="button secondary" aria-expanded={jump} onClick={() => setJump(!jump)}><Icon name="grid" size={17}/> {index + 1} / {questions.length}</button>
         <select value={filter} aria-label="Filtrar preguntas" onChange={event => selectFilter(event.target.value as Filter)}>
           {filters.filter(f => {
-            if (f.id === 'conflict') return matching('conflict').length > 0;
-            return !practice || f.id !== 'review';
+            if (f.id === 'review') return !practice;
+            if (['all','pending','right','wrong'].includes(f.id)) return true;
+            const size = matching(f.id).length;
+            return size > 0 && (size !== questions.length || f.id === filter || f.id === 'conflict' || f.id === 'unscored-graphic');
           }).map(f => {
             const count = matching(f.id).length;
             return <option key={f.id} value={f.id} disabled={!count}>{f.label} ({count})</option>;

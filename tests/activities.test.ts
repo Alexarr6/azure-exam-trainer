@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { activitySchema, type Activity } from '@/lib/activity';
 import { buildBank } from '@/lib/bank';
 import { correctionSchema, optionLabel } from '@/lib/review';
-import { canGrade, evaluate, readProgress, saveProgress, type StudyQuestion } from '@/lib/study';
+import { formatCounts, questionFormat, practiceFormat } from '@/lib/formats';
+import { canGrade, evaluate, matchesFilter, readProgress, saveProgress, type StudyQuestion } from '@/lib/study';
 
 const grid = activitySchema.parse({
   kind:'grid',
@@ -130,5 +131,26 @@ describe('printed copies', () => {
     for(const sketch of [pattern.slice(2),'f'.repeat(769),'Z'.repeat(768)]) {
       expect(activitySchema.safeParse({...grid,sketch}).success).toBe(false);
     }
+  });
+});
+
+describe('practice formats',()=>{
+  it('counts each playable format once and keeps incomplete diagrams in the review filter',()=>{
+    const first = question(grid);
+    const match = question({...grid,kind:'match',cards:grid.slots[0],slots:grid.slots.map(v=>[v[0]])});
+    const { activity: removed, ...base } = first;
+    expect(removed).toBeDefined();
+    const pending = { ...base, questionText:'DRAG AND DROP the shells.', needsReview:true };
+    expect(formatCounts([first,match,base,{ ...base, requiredExcerpt:true }])).toEqual({
+      choice:1,exhibit:1,hotspot:1,placement:1,
+    });
+    expect(matchesFilter(first,undefined,'hotspot')).toBe(true);
+    expect(matchesFilter(match,undefined,'placement')).toBe(true);
+    expect(matchesFilter(match,undefined,'unscored-graphic')).toBe(false);
+    expect(matchesFilter(pending,undefined,'unscored-graphic')).toBe(true);
+    expect(questionFormat(pending)).toBe('placement');
+    expect(practiceFormat(['placement'])).toBe('all');
+    expect(practiceFormat('constructor')).toBe('all');
+    expect(practiceFormat('hotspot')).toBe('hotspot');
   });
 });

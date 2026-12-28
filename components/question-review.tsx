@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { FormattedExamText, LinkifiedText } from '@/components/exam-text';
 import { Icon } from '@/components/ui';
 import Link from 'next/link';
+import { questionFormat, formatNames } from '@/lib/formats';
 import { Figure, GraphicExercise } from '@/components/graphic-exercise';
 import { Placements } from '@/components/placements';
 import { RevisionEditor } from '@/components/revision-editor';
@@ -27,6 +28,7 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   const selected = answer?.selected ?? picked;
   const graded = canGrade(question);
   const multiple = question.options.filter(item => item.isCorrect).length > 1;
+  const format = questionFormat(question);
   const feedback = answer?.outcome;
   const reveal = !!answer;
   const source = question.sourcePage;
@@ -46,7 +48,7 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   return (
     <article className="question" aria-label={`Pregunta ${question.sourceOrdinal}`}>
       <div className="q-meta">
-        <span className="kicker">Pregunta {question.sourceOrdinal}</span>
+        <span className="kicker">Pregunta {question.sourceOrdinal}{format !== 'choice' && ' · ' + formatNames[format]}</span>
         {source && pages > 0 && <SourceViewer id={documentId} page={source} total={pages} />}
       </div>
       {question.documentTitle && practice && <p className="origin">{question.documentTitle}</p>}

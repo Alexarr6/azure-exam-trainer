@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
 import Form from 'next/form';
+import { PracticeSource } from '@/components/practice-source';
+import { practiceFormat, questionFormat, formatNames } from '@/lib/formats';
 import { Resume } from '@/components/resume';
 import { practiceOrder, selectPractice } from '@/lib/practice';
 import { Icon } from '@/components/ui';
@@ -11,12 +13,13 @@ import { exampleQuestions } from '@/lib/example';
 
 export const metadata = { title: 'Práctica' };
 
-type Search = { documentId?: string; demo?: string; size?: string; order?: string; start?: string };
+type Search = { format?: string; documentId?: string; demo?: string; size?: string; order?: string; start?: string };
 
 export default async function PracticePage({ searchParams }: { searchParams: Promise<Search> }) {
   const params = await searchParams;
   const example = params.demo === '1';
   const id = typeof params.documentId === 'string' ? params.documentId : '';
+  const format = example ? 'all' : practiceFormat(params.format);
   const session = example || params.start === '1';
 
   if (!session) {
@@ -35,16 +38,7 @@ export default async function PracticePage({ searchParams }: { searchParams: Pro
           <Form className="sheet setup" action="/practice" prefetch={false}>
             <input type="hidden" name="start" value="1" />
             <Resume ids={available.map(doc => doc.id)} />
-            <label>Banco o documento
-              <select name="documentId" defaultValue={selected.id}>
-                <optgroup label="Bancos">
-                  {groups.map(bank => <option key={bank.id} value={bank.id}>{bank.title} · {bank.uniqueCount} con nota</option>)}
-                </optgroup>
-                <optgroup label="Documentos">
-                  {files.map(doc => <option key={doc.id} value={doc.id}>{doc.title} · {doc.uniqueCount} con nota</option>)}
-                </optgroup>
-              </select>
-            </label>
+            <PracticeSource banks={groups} documents={files} initialId={selected.id} initialFormat={format} />
             <label>Preguntas por sesión
               <select name="size" defaultValue="10">
                 <option value="10">Hasta 10</option><option value="20">Hasta 20</option>
@@ -78,15 +72,16 @@ export default async function PracticePage({ searchParams }: { searchParams: Pro
   const document = data?.document(id);
   const available = example ? exampleQuestions : bank?.playable ?? uniqueQuestions(document?.questions ?? []);
   const order = practiceOrder(params.order);
-  const questions = example ? available : selectPractice(available, params.size, order);
-  const storageKey = example ? 'example-v1' : `practice-v1:${id}:${questions.length}:${order}`;
+  const filtered = format === 'all' ? available : available.filter(q => questionFormat(q) === format);
+  const questions = example ? available : selectPractice(filtered, params.size, order);
+  const storageKey = example ? 'example-v1' : `practice-v1:${id}:${questions.length}:${order}` + (format === 'all' ? '' : ':' + format);
 
   return (
     <div className="reading">
-      <Link className="text-button back" href={id && !example ? `/practice?documentId=${encodeURIComponent(id)}` : '/practice?setup=1'} prefetch={false}><Icon name="left" size={17} /> Sesiones</Link>
+      <Link className="text-button back" href={id && !example ? `/practice?documentId=${encodeURIComponent(id)}&format=${format}` : '/practice?setup=1'} prefetch={false}><Icon name="left" size={17} /> Sesiones</Link>
       <div className="heading">
         <div>
-          <span className="kicker">{example ? 'Práctica de ejemplo' : 'Modo práctica'}</span>
+          <span className="kicker">{example ? 'Práctica de ejemplo' : format === 'all' ? 'Modo práctica' : formatNames[format]}</span>
           <h1>{example ? 'Fundamentos de la nube' : bank?.title ?? document?.title ?? 'Sesión no disponible'}</h1>
         </div>
       </div>
