@@ -639,3 +639,21 @@ def test_the_layout_sketch_comes_from_the_blank_picture_only(tmp_path):
     assert sketches[0] == sketches[1]
     assert len(sketches[0]) == 32 * 24
     assert Raster(sheet(rows=4)).sketch() != sketches[0]
+
+
+def test_identical_bitmaps_stay_aligned_at_fractional_page_offsets():
+    from graphics.exercise import Figure
+
+    image = lists()
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=700, height=920)
+        results = []
+        for x, y, scale in [(51.125, 45.85, 0.79), (40.4, 525.15, 0.91)]:
+            rect = pymupdf.Rect(x, y, x + scale * image.width, y + scale * image.height)
+            page.insert_image(rect, pixmap=image)
+        for info in page.get_image_info():
+            frame = Figure(1, pymupdf.Rect(info["bbox"]), info["width"], info["height"])
+            actual = frame.raster(pdf)
+            assert (actual.w, actual.h) == (image.width, image.height)
+            results.append(actual.gray)
+        assert len(results) == 2 and results[0] == results[1]

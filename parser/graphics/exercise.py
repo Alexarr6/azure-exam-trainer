@@ -36,8 +36,9 @@ class Figure:
 
     def raster(self, pdf):
         page = pdf[self.page - 1]
-        scale = pymupdf.Matrix(self.width / self.rect.width, self.height / self.rect.height)
-        return Raster(page.get_pixmap(matrix=scale, clip=self.rect, alpha=False, annots=False))
+        target = pymupdf.Rect(0, 0, self.width, self.height)
+        transform = self.rect.torect(target)
+        return Raster(page.get_pixmap(matrix=transform, clip=self.rect, alpha=False, annots=False))
 
 
 def _figures(pdf, areas, cache):
