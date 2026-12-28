@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import { ZoneEditor } from '@/components/zone-editor';
 import { destinationName, formKind, optionName, type Zone } from '@/lib/activity';
 import { saveReview } from '@/app/documents/edit';
@@ -14,7 +13,6 @@ function entries(text: string) {
 }
 
 export function RevisionEditor({ question }: { question: StudyQuestion }) {
-  const router = useRouter();
   const revision = question.revision;
   const activity = question.activity;
   const [kind, setKind] = useState<Correction['kind']>(revision?.kind ?? (activity ? formKind(activity) : 'choice'));
@@ -45,8 +43,15 @@ export function RevisionEditor({ question }: { question: StudyQuestion }) {
     setBusy(true);
     try {
       const ok = await saveReview(question.id, question.version!, data);
-      if (ok) router.refresh();
-      setMessage(ok ? 'Guardado.' : 'La pregunta ha cambiado o no se pudo guardar. Recarga antes de continuar.');
+      if (ok) {
+        const page = new URL(window.location.href);
+        page.searchParams.set('item', String(question.sourceOrdinal));
+        page.searchParams.delete('filter');
+        page.hash = '';
+        window.location.replace(page.href);
+        return;
+      }
+      setMessage('La pregunta ha cambiado o no se pudo guardar. Recarga antes de continuar.');
     } catch {
       setMessage('Se perdió la conexión. Comprueba el estado antes de reintentar.');
     } finally { setBusy(false); }
