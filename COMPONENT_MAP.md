@@ -12,3 +12,10 @@
 | Study rules | Pure functions for eligibility and exact-set grading |
 
 The shell, library and page wrappers own navigation and data reads. Only interactive surfaces need browser state. Keep parser internals out of the component tree.
+
+## Combined library
+
+- The bank projection owns normalized grouping, key provenance, conflicts and conservative cross-document joins. It is shared by the library, practice and the report.
+- Source context owns pre-answer crops. The full-page viewer remains a separate explicit action.
+- The correction editor owns the local draft and evidence. The server validates edits and keeps extraction records intact.
+- Structured responses use native selectors for each row and offer drag and drop as a convenience.
