@@ -1,6 +1,6 @@
 import { unlink } from 'node:fs/promises';
 import { NextResponse } from 'next/server';
-import { persistParsedDocument } from '@/lib/documents';
+import { countDisputes, persistParsedDocument } from '@/lib/documents';
 import { sha256 } from '@/lib/hash';
 import { runParser } from '@/lib/parser';
 import { prisma } from '@/lib/prisma';
@@ -13,13 +13,13 @@ function problem(error: string, status = 400) {
   return NextResponse.json({ error }, { status });
 }
 
-function result(document: { id: string; title: string; detectedCount: number; lowConfidenceCount: number }, warnings: string[] = []) {
+async function result(document: { id: string; title: string; detectedCount: number; lowConfidenceCount: number }, warnings: string[] = []) {
   return NextResponse.json({
     documentId: document.id,
     title: document.title,
     warnings,
     questionCount: document.detectedCount,
-    lowConfidenceCount: document.lowConfidenceCount,
+    lowConfidenceCount: document.lowConfidenceCount + await countDisputes(document.id),
   });
 }
 
@@ -50,7 +50,9 @@ export async function POST(request: Request) {
     const hash = sha256(bytes);
     const existing = await prisma.document.findUnique({ where: { sha256: hash } });
     if (existing && existing.status !== 'parse_failed' && existing.detectedCount > 0) {
-      return result(existing);
+      const warnings = existing.notes?.split('\n')
+        .filter(line => /^Pages (?:read with OCR|without readable text): \d+$/.test(line));
+      return result(existing, warnings);
     }
 
     const filePath = await persistUpload(bytes);

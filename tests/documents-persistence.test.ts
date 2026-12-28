@@ -360,3 +360,44 @@ describe('persistParsedDocument', () => {
     expect(persisted.notes).not.toContain('Skipped duplicate low-value question');
   });
 });
+
+describe('cross-document review', () => {
+  it('flags disagreement on exact prompts and choices without rewriting stored answers', async () => {
+    const { getDocument, listDocuments, countDisputes } = await import('@/lib/documents');
+    const add = (name: string, key: string, second = 'Monday', flagged = false) => persistParsedDocument({
+      title: name,
+      fileName: name + '.pdf',
+      filePath: name + '.pdf',
+      sha256: name,
+      payload: payload([question({
+        questionText: 'Which of these is a color?',
+        finalAnswer: key,
+        needsReview: flagged,
+        options: [
+          { label: 'A', text: 'Pink', isCorrect: key === 'A', displayOrder: 1 },
+          { label: 'B', text: second, isCorrect: key === 'B', displayOrder: 2 },
+        ],
+      })]),
+    });
+    const first = await add('first', 'A');
+    const agreeing = await add('matching', 'A');
+    const otherChoices = await add('variant', 'B', 'Friday');
+    await add('scan', 'B', 'Monday', true);
+    expect(await countDisputes(first.id)).toBe(0);
+    const different = await add('different', 'B');
+    const library = await listDocuments();
+    for (const id of [first.id, agreeing.id, different.id]) {
+      const doc = await getDocument(id);
+      expect(doc?.conflicts).toBe(1);
+      expect(doc?.questions[0].needsReview).toBe(true);
+      expect(doc?.questions[0].confidenceReasons).toContainEqual({ code: 'library-conflict', severity: 'warning' });
+      expect(library.find(row => row.id === id)?.lowConfidenceCount).toBe(1);
+      expect(await countDisputes(id)).toBe(1);
+    }
+    expect(await countDisputes(otherChoices.id)).toBe(0);
+    expect((await getDocument(first.id))?.questions[0].finalAnswer).toBe('A');
+    expect((await getDocument(different.id))?.questions[0].finalAnswer).toBe('B');
+    const original = await prisma.question.findFirstOrThrow({ where: { documentId: first.id } });
+    expect(original.needsReview).toBe(false);
+  });
+});

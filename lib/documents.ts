@@ -3,8 +3,26 @@ import { prisma } from '@/lib/prisma';
 import { fingerprintQuestion } from '@/lib/hash';
 import type { NormalizedQuestion, ParseDocumentPayload } from '@/lib/contracts';
 
+async function disputedQuestions() {
+  return prisma.$queryRaw<{ id: string; documentId: string }[]>`
+    SELECT id, documentId
+    FROM Question
+    WHERE needsReview = 0 AND finalAnswer IS NOT NULL AND fingerprint IN (
+      SELECT fingerprint
+      FROM Question
+      WHERE needsReview = 0 AND finalAnswer IS NOT NULL
+      GROUP BY fingerprint
+      HAVING COUNT(DISTINCT finalAnswer) > 1
+    )
+  `;
+}
+
+export async function countDisputes(id: string) {
+  return (await disputedQuestions()).filter(row => row.documentId === id).length;
+}
+
 export async function listDocuments() {
-  return prisma.document.findMany({
+  const documents = await prisma.document.findMany({
     orderBy: { createdAt: 'desc' },
     select: {
       id: true,
@@ -16,10 +34,18 @@ export async function listDocuments() {
       createdAt: true,
     },
   });
+  const counts = new Map<string, number>();
+  for (const { documentId } of await disputedQuestions()) {
+    counts.set(documentId, (counts.get(documentId) ?? 0) + 1);
+  }
+  return documents.map(document => ({
+    ...document,
+    lowConfidenceCount: document.lowConfidenceCount + (counts.get(document.id) ?? 0),
+  }));
 }
 
 export async function getDocument(documentId: string) {
-  return prisma.document.findUnique({
+  const document = await prisma.document.findUnique({
     where: { id: documentId },
     include: {
       questions: {
@@ -36,6 +62,18 @@ export async function getDocument(documentId: string) {
       },
     },
   });
+  if (!document) return null;
+  const conflicts = new Set((await disputedQuestions())
+    .filter(row => row.documentId === documentId).map(row => row.id));
+  for (const question of document.questions) {
+    if (!conflicts.has(question.id)) continue;
+    question.needsReview = true;
+    question.confidenceReasons = [
+      ...(Array.isArray(question.confidenceReasons) ? question.confidenceReasons : []),
+      { code: 'library-conflict', severity: 'warning' },
+    ];
+  }
+  return { ...document, conflicts: conflicts.size };
 }
 
 type DocumentBaseInput = {

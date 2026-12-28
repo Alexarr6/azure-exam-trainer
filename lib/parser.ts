@@ -16,6 +16,7 @@ async function invoke(filePath: string, page?: number) {
     killSignal: 'SIGKILL',
     maxBuffer: (page ? 5 : 48) * 1024 * 1024,
     env: {
+      NODE_ENV: process.env.NODE_ENV,
       PATH: process.env.PATH,
       PYTHONUTF8: '1',
       TESSDATA_PREFIX: process.env.TESSDATA_PREFIX,
