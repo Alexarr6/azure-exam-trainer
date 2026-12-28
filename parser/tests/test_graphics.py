@@ -497,3 +497,60 @@ def test_caption_ocr_keeps_each_label_in_its_own_slot():
     assert len(names) == 7 and len(set(names)) == 4
     assert names[4:] == [names[2], names[0], names[1]]
     assert budget.regions == 1 and budget.pixels < 10_000_000
+
+
+def elevation(
+    marks=(),
+    *,
+    ghosts=False,
+    shade=(0,) * 3,
+    missing=(),
+    mark_color=(0,) * 3,
+    extra=False,
+    scaled=1,
+):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=520, height=270)
+        for i, caption in enumerate(["Deep", "Shallow"]):
+            page.insert_text((290 + i * 106, 44), caption, fontsize=14)
+        for j, label in enumerate(["Lake", "Pond", "Lagoon"]):
+            y = 92 + j * 64
+            page.insert_text((22, y + 3), label, fontsize=14)
+            if ghosts:
+                page.insert_text((144, y + 5), "a", fontsize=15)
+                page.insert_text((174, y + 5), "8", fontsize=13)
+            for i in range(2 + int(extra and j == 2)):
+                x = 308 + i * 92
+                if (j, i) in missing:
+                    continue
+                page.draw_circle((x, y), 8, color=shade, width=1.6)
+                if j < len(marks) and i in marks[j]:
+                    page.draw_rect((x - 16, y - 16, x + 16, y + 16), color=mark_color, width=3)
+        return Raster(page.get_pixmap(matrix=pymupdf.Matrix(scaled, scaled)))
+
+
+@pytest.mark.parametrize("color", [(0.92, 0.1, 0.07), (0, 0, 0), (0.05, 0.18, 0.95)])
+@pytest.mark.parametrize("shade", [(0,) * 3, (0.69,) * 3])
+def test_one_complete_table_with_boxes_around_the_printed_rings(color, shade):
+    left = elevation(ghosts=True, shade=shade)
+    right = elevation([[0], [1], [1]], ghosts=True, shade=shade, mark_color=color)
+    result = matrix(left, right)
+    assert result and result["keys"] == [0, 1, 1]
+    assert [len(row) for row in result["slots"]] == [2, 2, 2]
+
+
+@pytest.mark.parametrize(
+    "options", [dict(extra=True), dict(missing=[(0, 0)]), dict(missing=[(1, 0), (1, 1)])]
+)
+def test_incomplete_or_extra_radio_controls_never_shrink_a_table(options):
+    raw = elevation()
+    key = elevation([[0], [1], [1]], **options)
+    result = matrix(raw, key)
+    assert not result or not result["keys"]
+
+
+def test_a_pre_marked_or_doubly_boxed_table_never_counts():
+    left = elevation([[0], [1], [1]])
+    assert not matrix(left, left)
+    both = matrix(elevation(), elevation([[0], [1, 0], [1]]))
+    assert not both or not both["keys"]
