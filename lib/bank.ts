@@ -1,0 +1,144 @@
+import { canGrade, type Origin, type StudyQuestion } from '@/lib/study';
+import { optionLabel } from '@/lib/review';
+
+export function groupName(value: string | null | undefined) {
+  return value?.normalize().trim().replace(/\s+/g, ' ').toUpperCase() ?? '';
+}
+
+function clean(value: string) {
+  return value.normalize().trim().replace(/\s+/g, ' ');
+}
+
+export function identity(question: StudyQuestion) {
+  const shape = question.revision?.kind ?? 'choice';
+  return JSON.stringify([clean(question.questionText), question.options.map(o => clean(o.text)),
+    shape, question.revision?.rows.map(clean) ?? []]);
+}
+
+export function uniqueQuestions(questions: StudyQuestion[]) {
+  const seen = new Set<string>();
+  return questions.filter(question => {
+    if (!canGrade(question)) return false;
+    const key = identity(question);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function origin(q: StudyQuestion): Origin {
+  return { id: q.documentId!, title: q.documentTitle!, ordinal: q.sourceOrdinal, page: q.sourcePage };
+}
+
+function eligibleForJoin(q: StudyQuestion) {
+  return q.flags.length === 1 && q.flags[0] === 'final-answer-missing' &&
+    !q.finalAnswer && q.options.length >= 2 && !q.excerptCount &&
+    q.options.every((o, i) => o.label === optionLabel(i) && clean(o.text)) &&
+    new Set(q.options.map(o => clean(o.text))).size === q.options.length;
+}
+
+function textualSolution(q: StudyQuestion) {
+  return q.documentId && !q.options.length && q.finalAnswer && q.finalAnswer.length > 1 &&
+    q.flags.includes('options-missing') &&
+    q.flags.every(f => f === 'options-missing' || f === 'final-answer-unmapped');
+}
+
+function selectedKey(q: StudyQuestion) {
+  if (q.revision && q.revision.kind !== 'choice') return q.revision.keys.join(',');
+  return q.options.filter(o => o.isCorrect).map(o => o.label).join(',');
+}
+
+function rank(q: StudyQuestion) {
+  if (q.revision?.url) return 0;
+  if (q.revision) return 1;
+  if (q.linked) return 4;
+  if (q.requiredExcerpt) return 3;
+  return 2;
+}
+
+function preference(a: StudyQuestion, b: StudyQuestion) {
+  return rank(a) - rank(b) || (a.documentTitle ?? '').localeCompare(b.documentTitle ?? '') ||
+    a.sourceOrdinal - b.sourceOrdinal || a.id.localeCompare(b.id);
+}
+
+function record<T>(map: Map<string, T[]>, key: string, value: T) {
+  if (!map.has(key)) map.set(key, []);
+  map.get(key)!.push(value);
+}
+
+function keyText(value: string) {
+  return clean(value).replace(/\.$/, '');
+}
+
+function claimsFor(items: StudyQuestion[], solutions: StudyQuestion[]) {
+  const claims = items.filter(canGrade).sort(preference).map(q => ({ q, key: selectedKey(q) }));
+  const target = items.find(eligibleForJoin);
+  if (!target || items.some(q => q.revision || q.requiredExcerpt)) return claims;
+  const choices = new Map<string, string[]>();
+  for (const option of target.options) record(choices, keyText(option.text), option.label);
+  for (const q of solutions) {
+    if (items.some(item => item.documentId === q.documentId) || !q.finalAnswer || /^[A-J](?:[ ,/]*[A-J])*$/i.test(q.finalAnswer)) continue;
+    const matches = choices.get(keyText(q.finalAnswer));
+    if (matches?.length === 1) claims.push({ q, key: matches[0] });
+  }
+  return claims;
+}
+
+function applyClaims(items: StudyQuestion[], solutions: StudyQuestion[]) {
+  const claims = claimsFor(items, solutions);
+  if (!claims.length) return;
+  const verified = claims.filter(c => c.q.revision?.url);
+  const candidates = verified.length ? verified : claims;
+  const conflict = new Set(candidates.map(c => c.key)).size > 1;
+  const { q: basis, key } = candidates[0];
+  const native = claims.find(c => !c.q.revision && c.q.options.length);
+  for (const item of items) {
+    const missing = eligibleForJoin(item);
+    const recovered = item.flags.length === 1 && item.flags[0] === 'region-ocr' &&
+      native && native.q.documentId !== item.documentId && selectedKey(item) === native.key;
+    if (!canGrade(item) && !missing && !recovered) continue;
+    if (conflict || (verified.length && item !== basis && selectedKey(item) !== key)) {
+      item.flags = [...item.flags, conflict ? 'library-conflict' : 'superseded'];
+      item.conflicts = claims.filter(c => c.q.id !== item.id && c.key !== selectedKey(item))
+        .slice(0, 4).map(c => origin(c.q));
+      item.needsReview = true;
+      continue;
+    }
+    if (!missing && !recovered) continue;
+    if (basis.documentId === item.documentId || basis.revision || basis.requiredExcerpt) continue;
+    item.linked = origin(basis);
+    item.finalAnswer = key;
+    item.options = item.options.map(o => ({ ...o, isCorrect: key.split(',').includes(o.label) }));
+    item.needsReview = false;
+    item.flags = [];
+  }
+}
+
+export function buildBank(input: StudyQuestion[]) {
+  const records = input.map(q => ({ ...q }));
+  const groups = new Map<string, StudyQuestion[]>();
+  const variants = new Map<string, Set<string>>();
+  const open = new Map<string, StudyQuestion[]>();
+  for (const q of records) {
+    const stem = clean(q.questionText);
+    if (textualSolution(q)) record(open, stem, q);
+    const key = identity(q);
+    record(groups, key, q);
+    if (q.options.length >= 2) {
+      if (!variants.has(stem)) variants.set(stem, new Set());
+      variants.get(stem)!.add(key);
+    }
+  }
+  const playable: StudyQuestion[] = [];
+  let conflicts = 0;
+  for (const group of groups.values()) {
+    const stem = clean(group[0].questionText);
+    const donors = variants.get(stem)?.size === 1 ? open.get(stem) ?? [] : [];
+    applyClaims(group, donors);
+    if (group.some(q => q.flags.includes('library-conflict'))) conflicts++;
+    const preferred = group.filter(canGrade).sort(preference)[0];
+    if (preferred) playable.push(preferred);
+    if (group.length > 1) for (const q of group) q.duplicates = group.length;
+  }
+  return { records, playable, conflicts, groups: groups.size };
+}

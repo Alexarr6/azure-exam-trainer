@@ -3,77 +3,18 @@ import { prisma } from '@/lib/prisma';
 import { fingerprintQuestion } from '@/lib/hash';
 import type { NormalizedQuestion, ParseDocumentPayload } from '@/lib/contracts';
 
-async function disputedQuestions() {
-  return prisma.$queryRaw<{ id: string; documentId: string }[]>`
-    SELECT id, documentId
-    FROM Question
-    WHERE needsReview = 0 AND finalAnswer IS NOT NULL AND fingerprint IN (
-      SELECT fingerprint
-      FROM Question
-      WHERE needsReview = 0 AND finalAnswer IS NOT NULL
-      GROUP BY fingerprint
-      HAVING COUNT(DISTINCT finalAnswer) > 1
-    )
-  `;
-}
+import { catalog } from '@/lib/catalog';
 
 export async function countDisputes(id: string) {
-  return (await disputedQuestions()).filter(row => row.documentId === id).length;
+  return (await getDocument(id))?.conflicts ?? 0;
 }
 
 export async function listDocuments() {
-  const documents = await prisma.document.findMany({
-    orderBy: { createdAt: 'desc' },
-    select: {
-      id: true,
-      title: true,
-      fileName: true,
-      detectedCount: true,
-      lowConfidenceCount: true,
-      pageCount: true,
-      createdAt: true,
-    },
-  });
-  const counts = new Map<string, number>();
-  for (const { documentId } of await disputedQuestions()) {
-    counts.set(documentId, (counts.get(documentId) ?? 0) + 1);
-  }
-  return documents.map(document => ({
-    ...document,
-    lowConfidenceCount: document.lowConfidenceCount + (counts.get(document.id) ?? 0),
-  }));
+  return (await catalog()).documents;
 }
 
 export async function getDocument(documentId: string) {
-  const document = await prisma.document.findUnique({
-    where: { id: documentId },
-    include: {
-      questions: {
-        select: {
-          id: true, sourceOrdinal: true, sourcePage: true, questionText: true,
-          explanation: true, referencesRaw: true, finalAnswer: true, needsReview: true,
-          confidenceReasons: true,
-          options: {
-            orderBy: { displayOrder: 'asc' },
-            select: { id: true, label: true, text: true, isCorrect: true },
-          },
-        },
-        orderBy: { sourceOrdinal: 'asc' },
-      },
-    },
-  });
-  if (!document) return null;
-  const conflicts = new Set((await disputedQuestions())
-    .filter(row => row.documentId === documentId).map(row => row.id));
-  for (const question of document.questions) {
-    if (!conflicts.has(question.id)) continue;
-    question.needsReview = true;
-    question.confidenceReasons = [
-      ...(Array.isArray(question.confidenceReasons) ? question.confidenceReasons : []),
-      { code: 'library-conflict', severity: 'warning' },
-    ];
-  }
-  return { ...document, conflicts: conflicts.size };
+  return (await catalog()).document(documentId);
 }
 
 type DocumentBaseInput = {
@@ -145,7 +86,10 @@ export async function persistParsedDocument(input: DocumentBaseInput & {
           finalAnswer: question.finalAnswer ?? null,
           referencesRaw: question.references.join('\n') || null,
           references: question.references as Prisma.InputJsonValue,
-          confidenceReasons: question.confidenceReasons as Prisma.InputJsonValue,
+          confidenceReasons: [
+            ...question.confidenceReasons,
+            ...(question.regions ? [{ code: 'source-windows', severity: 'info', windows: question.regions }] : []),
+          ] as Prisma.InputJsonValue,
           parseConfidence: question.parseConfidence,
           needsReview: question.needsReview,
           reviewStatus: question.needsReview ? 'needs_review' : 'approved',
