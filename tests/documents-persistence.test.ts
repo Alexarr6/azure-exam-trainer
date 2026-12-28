@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -52,7 +52,9 @@ function question(
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'azure-exam-persistence-'));
-  process.env.DATABASE_URL = `file:${join(tempDir, 'test.db')}`;
+  const database = join(tempDir, 'test.db');
+  writeFileSync(database, '', { flag: 'wx' });
+  process.env.DATABASE_URL = `file:${database}`;
 
   execFileSync('pnpm', ['exec', 'prisma', 'db', 'push', '--skip-generate'], {
     cwd: process.cwd(),

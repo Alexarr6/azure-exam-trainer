@@ -5,7 +5,6 @@ coverage/
 *.tsbuildinfo
 .env
 .env.local
-pnpm-lock.yaml
 *.log
 var/uploads/*
 !var/uploads/.gitkeep
@@ -22,3 +21,12 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+var/debug/
+*.pdf
+*.db
+*.db-*
+*.sqlite*
+*.pem
+*.key
+.env.*
+!.env.example

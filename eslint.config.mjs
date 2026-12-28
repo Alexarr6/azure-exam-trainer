@@ -9,7 +9,7 @@ const compat = new FlatCompat({ baseDirectory: __dirname });
 
 const config = [
   {
-    ignores: ['.next/**', 'node_modules/**', 'prisma/var/**', 'var/**'],
+    ignores: ['.next/**', 'node_modules/**', 'prisma/var/**', 'var/**', 'parser/.venv/**'],
   },
   ...compat.extends('next/core-web-vitals', 'next/typescript'),
 ];
