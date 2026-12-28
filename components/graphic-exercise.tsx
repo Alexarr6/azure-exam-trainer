@@ -68,7 +68,7 @@ export function GraphicExercise({ question, selected, reveal, onSelect, onChoose
   const assessed = reveal && !question.needsReview;
 
   function place(index: number, id: string) {
-    if (!activity || reveal || (id && !question.options.some(o => o.id === id))) return;
+    if (!activity || reveal || (id && !question.options.slice(0,optionCount(activity,index)).some(o => o.id === id))) return;
     const updated = activity.slots.map((_, i) => selected[i] || '');
     if ((activity.kind === 'sequence' || unordered) && id) {
       const previous = updated.indexOf(id);
