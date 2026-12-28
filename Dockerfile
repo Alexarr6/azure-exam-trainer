@@ -20,7 +20,7 @@ WORKDIR /app/parser
 COPY --from=uv /uv /usr/local/bin/uv
 COPY parser/pyproject.toml parser/uv.lock ./
 RUN uv sync --no-dev --frozen --no-install-project --no-cache --python /usr/local/bin/python3.12
-COPY parser/bootstrap.py parser/study.py ./
+COPY parser/bootstrap.py parser/regions.py parser/study.py ./
 COPY parser/components/ components/
 COPY parser/bases/ bases/
 COPY parser/prompts/ prompts/

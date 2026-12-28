@@ -11,7 +11,7 @@ from parser_contracts import (
 )
 from parser_normalizer.assembly import assemble_question_candidate
 from parser_normalizer.questions import _clean_option_text
-from parser_normalizer.segmentation import segment_question_candidates
+from parser_normalizer.segmentation import QuestionCandidate, segment_question_candidates
 from parser_normalizer.llm_normalization import (
     LlmNormalizationRuntimeConfig,
     build_llm_normalization_stage,
@@ -26,6 +26,18 @@ def normalize_canonical_document(
     llm_runtime_config: LlmNormalizationRuntimeConfig | None = None,
     llm_artifact_dir: Path | None = None,
 ) -> ParsedDocument:
+    return normalize_with_sources(
+        document, llm_runtime_config=llm_runtime_config, llm_artifact_dir=llm_artifact_dir
+    )[0]
+
+
+def normalize_with_sources(
+    document: CanonicalDocument,
+    *,
+    llm_runtime_config: LlmNormalizationRuntimeConfig | None = None,
+    llm_artifact_dir: Path | None = None,
+) -> tuple[ParsedDocument, list[QuestionCandidate]]:
+    """Retain the source spans paired with non-empty normalized questions."""
     candidates, segmentation_warnings = segment_question_candidates(document)
     assembled = []
     usable_candidates = []
@@ -81,8 +93,8 @@ def normalize_canonical_document(
             "LLM normalization left pending for eligible candidates; deterministic output was persisted"
         )
 
-    return ParsedDocument(
-        parser_version="0.2.0",
+    result = ParsedDocument(
+        parser_version="0.3.0",
         metrics=ParseMetrics(
             page_count=len(document.pages),
             question_count=len(questions),
@@ -94,6 +106,7 @@ def normalize_canonical_document(
         llm_normalization=llm_stage.model_dump(mode="json"),
         decision=decide_document_status(questions),
     )
+    return result, usable_candidates
 
 
 def _apply_llm_output(question: ParsedQuestion, normalized_question) -> ParsedQuestion:

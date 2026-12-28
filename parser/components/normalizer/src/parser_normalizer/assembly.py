@@ -27,9 +27,9 @@ INLINE_SECTION = re.compile(
 INLINE_LABEL = re.compile(r"(?<!\S)\(?([A-J])[).:]\s+", re.I)
 VISUAL = re.compile(
     r"\b(?:hot\s*spot|drag\s*(?:and|&)?\s*drop|hot area|answer area|select and place|"
-    r"exhibit|screenshot|following (?:diagram|table|illustration|figure|image)|"
-    r"shown (?:below|in the (?:table|diagram))|arrastr[ae] y (?:soltar|suelta)|"
-    r"(?:siguiente|la) (?:tabla|imagen|figura|captura)|área de respuesta)\b",
+    r"exhibit|screenshot|(?:following|provided|attached) (?:diagram|table|illustration|figure|image|chart)|"
+    r"shown (?:below|in the (?:table|diagram|figure))|(?:table|diagram|chart|image|figure) (?:above|below)|arrastr(?:a|ar|e) y (?:soltar|suelta)|drop.down (?:menus?|lists?)|"
+    r"(?:siguiente|la) (?:tabla|imagen|figura|captura|gráfic[oa]|diagrama)|área de respuesta)\b",
     re.I,
 )
 VOTE = re.compile(r"^(?:[A-J]{1,6}\s*\(\s*\d+(?:\.\d+)?\s*%\s*\)\s*)+$", re.I)
@@ -94,6 +94,8 @@ def _parts(candidate: QuestionCandidate) -> Parts:
                 mode = "answered"
                 continue
             section = SECTION.match(line)
+            if section and mode == "stem" and section["references"] is not None:
+                section = None
             if section and not parts.stem and not parts.options:
                 continue
             if section:
@@ -221,6 +223,8 @@ def assemble_question_candidate(candidate: QuestionCandidate, *, ordinal: int) -
         option.text = _clean_option_text(option.text, option.label, set(labels))
     final_answer = ",".join(labels) or None
     if not options and parts.answers:
+        if len(set(parts.answers)) > 1:
+            parts.reasons["conflicting-keys"] = "Open answer values disagree"
         final_answer = " ".join(parts.answers).strip() or None
     explanation = _join(parts.explanation) or None
     confidence, reasons, review = score_question(

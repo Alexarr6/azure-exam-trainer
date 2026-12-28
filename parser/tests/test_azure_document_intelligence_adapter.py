@@ -198,7 +198,7 @@ def test_http_client_raises_on_failed_operation(
     )
 
     with pytest.raises(
-        RuntimeError, match="Azure DI operation failed \(InvalidRequest: Broken PDF\)"
+        RuntimeError, match=r"Azure DI operation failed \(InvalidRequest: Broken PDF\)"
     ):
         client.analyze_document(
             file_path=str(input_pdf),

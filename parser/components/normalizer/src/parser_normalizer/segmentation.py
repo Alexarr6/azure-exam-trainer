@@ -35,6 +35,7 @@ class QuestionCandidate:
     question_number: str | None
     answer_keys: list[str] = field(default_factory=list)
     ocr: bool = False
+    marker: CanonicalBlock | None = None
 
 
 def _header(text: str, explicit_mode: bool):
@@ -101,6 +102,7 @@ def _clean_lines(document: CanonicalDocument) -> list[CanonicalBlock]:
                     )
                     and (len(text.split()) >= 3 or text.isdigit() or text.startswith("http"))
                     and len(text) < 100
+                    and not text.endswith("?")
                     and not marker
                     and not OPTION.match(text)
                     and not NUMBERED.match(text)
@@ -234,7 +236,7 @@ def segment_question_candidates(
             marker = (None, line.text)
         if marker:
             number, body = marker
-            current = QuestionCandidate(line.page_number, [], number)
+            current = QuestionCandidate(line.page_number, [], number, marker=line)
             has_choices = False
             candidates.append(current)
             seen[number] += 1

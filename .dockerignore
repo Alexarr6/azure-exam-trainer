@@ -21,6 +21,7 @@
 !parser/pyproject.toml
 !parser/uv.lock
 !parser/study.py
+!parser/regions.py
 !parser/bootstrap.py
 !parser/components/
 !parser/components/**/*.py
