@@ -1,4 +1,35 @@
-# RESULTS.md
+# Verification notes
+
+## Azure Trainer 0.2.0
+
+### Product flow
+
+- Server-rendered library with one-file import, keyboard access, responsive layout and an original five-question example.
+- Source-page preview, exact multi-answer grading, ungraded review, outcome filters, a question grid, browser-local recovery and shuffled or ordered practice.
+- Matching prompts and ordered choices with conflicting keys are checked at read time. Both versions remain available for review. The schema stays unchanged.
+
+### Reproducible checks
+
+| Command | Result |
+| --- | --- |
+| `pnpm typecheck` | Passed |
+| `pnpm lint` | Passed |
+| `pnpm test` | 28 passed |
+| `pnpm build` | Passed, including the standalone bundle |
+| `cd parser && .venv/bin/python -m pytest -q` | 97 passed, five upstream SWIG deprecation warnings |
+| `cd parser && .venv/bin/ruff check .` | Passed |
+| `cd parser && .venv/bin/ruff format --check .` | Passed |
+| `docker compose up --build -d --wait` | Healthy on Linux ARM64 |
+
+### Integration checks
+
+- Used generated documents with a split question, a separate answer sheet, a scan, an encrypted file and unrelated subject matter. Verified file deduplication, invalid input responses and a persistent library after container recreation.
+- Tested the private gateway with a synthetic login. Missing, duplicate and unexpected identities, an unexpected host, and a cross-origin submission were rejected.
+- Compared imports from a private, overlapping set of PDFs with the previous parser. Verified the resulting review and practice counts after loading the full set. Inputs, extracted records, page images and per-file results stay outside the repository.
+- Checked the empty and populated library, a mobile source preview, page navigation, single and multiple choices, keyboard focus, feedback, resuming after reload, changing sessions, result scores and the incorrect-answer filter. Checked narrow phone, tablet and desktop layouts. The native file dialog was not automated successfully. Upload behavior was exercised with multipart requests to the same route.
+- The evaluation measures extraction and key coverage. It is not a benchmark of publisher correctness or a blind estimate of accuracy on unseen PDFs. Ambiguous forms, image questions, scans and incomplete answer sheets still require review.
+
+## Earlier verification history
 
 ## Backend/tooling persistence hardening — 2026-04-26
 
