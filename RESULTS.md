@@ -1,5 +1,14 @@
 # Verification notes
 
+## Azure Trainer 0.3.0
+
+- Passed type checking, ESLint, standalone Next.js build and 79 web tests. The local parser passed 197 tests with five upstream SWIG deprecation warnings. Both Ruff checks passed.
+- Tested the ARM64 image with a read-only root filesystem, a private library, two CPUs and 1.5 GiB of memory. Used sequential multipart requests for upload tests. Checked the populated library, mixed sources, conflict filtering, mobile layout, keyboard alternatives, hotspot reselection, placements, scoring and local recovery.
+- Reproduced an image-loading issue in Brave. Verified same-origin JPEG rendering and a group save in that browser. Browser settings stayed unchanged. Additional tests cover truncated origins, other ports, other sites and absent fetch metadata.
+- Evaluated a private overlapping regression corpus with separate counts for occurrences, conflicts and eligible bank entries. Readers can use the [evaluation protocol](docs/benchmark-policy.md). No source PDFs or derived questions are part of the repository.
+- After freezing the extraction rules, seven additional generated PDFs yielded 117 correct extractions out of 120 valid examples. Three remained in review. All 49 ambiguous or incomplete examples stayed ungraded. This is a controlled synthetic test from a known generator family. It does not measure real-world exam accuracy.
+- Image context may repeat surrounding text and the source layout. Complex, cropped or unpaired visual exercises can require manual review.
+
 ## Azure Trainer 0.2.0
 
 ### Product flow

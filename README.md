@@ -13,20 +13,28 @@ docker compose ps
 
 Open [Azure Trainer on localhost](http://127.0.0.1:8782). Use `TRAINER_PORT=8783 docker compose up --build -d --wait` if the default port is busy. No provider keys are required for the web application. The image includes the local parser and English and Spanish OCR data.
 
-1. Drop a single PDF on **Del PDF al test** or choose **Elegir PDF**. Optionally give it a name and confirm **Extraer preguntas**.
-2. Open **Repasar** to read the questions, select answers and compare uncertain items with the original page. Use the question grid or filter by outcome.
-3. Choose **Practicar** to draw up to 10, 20, 50 or all eligible questions. Shuffle the selection or keep the document order. For multiple choices the whole set must match.
+1. Drop one or more PDFs on **Del PDF al test** or choose **Elegir PDF**. Set a common certification or group for related files. Choose **Extraer preguntas**. The app processes each file in sequence.
+2. Open **Repasar** to check an individual source. **Original** opens the page. Filter by format, ungraded activities or conflicts. Use **Corregir o completar** for a manual correction, or **Grupo** to move a source between banks.
+3. Choose **Practicar banco** to combine eligible questions across sources, or **Practicar** to focus on one document. Choose 10, 20, 50 or all eligible questions. Shuffle the selection or keep the document order. For multiple choices the whole set must match.
 4. Review the score and mistakes. **Continuar la última sesión** resumes the last attempted practice in this browser.
 
 ## Reading the results
 
 | Label | Meaning |
 | --- | --- |
-| Con nota | A complete set of options and an explicit, consistent key are present. |
-| Sin nota | Check the source. Examples include open responses, scans, diagrams, missing options or an unclear key. |
-| En conflicto | Other documents in this library give different keys for an identical prompt and ordered set of choices. The conflicting entries stay available for review. |
+| Con nota | The source, a corroborating copy or a confirmed manual correction supplies a complete answer. |
+| Sin nota | Check the source. Examples include open responses, incomplete layouts, unconfirmed OCR and missing or unclear keys. |
+| En conflicto | The group contains incompatible keys for a question. The conflicting entries stay available for review. |
 
-A grade measures agreement with the source. The application cannot certify that a publisher's key is correct. It never uses a majority vote to resolve disagreement. Conflict detection compares exact fingerprints at read time. Adding a document can change the next practice selection without changing previous source records. Refresh an open session after importing other material.
+A grade measures agreement with the source. The application cannot certify that a publisher's key is correct. It never uses a majority vote to resolve disagreement. Conflict detection and selection run at read time within a group. Unassigned files share one bank. Adding a document can change the next practice selection without changing previous source records. Refresh an open session after importing other material.
+
+### Working with images and repeated questions
+
+- Answer a grid or a list by selecting one region per row. Drag a card or select the card and then its destination. Selectors provide an alternative to pointing. Required exhibits load before scoring. The solution view becomes available after checking the response.
+- The parser looks for a blank area and a compatible solved area. It checks row labels, option counts, placement and visual marks. Unsupported layouts and incomplete evidence remain reviewable. Add a table, matching, ordering or image-zone correction when you know the intended structure.
+- Practice uses one representative per prompt, ordered options and response shape. It normalizes spacing and some print layout differences. Graphic comparisons also use the blank image. Related wordings may remain separate. A missing key requires a matching, unambiguous source in the group. A similar question number alone cannot supply an answer.
+- Corrections are stored separately from source fields. A documented correction with a Microsoft Learn link and supporting explanation can resolve a dispute. The reviewer is responsible for checking the link. An optional browser-local writing assistant only runs with an already available model. It cannot change a grade.
+- For a 0.2.0 import, use **Actualizar lectura** to reprocess the saved PDF. It requires the same file hash, page count, record positions and matching text anchors. A failed check leaves the previous reading intact. Original records remain stored separately. Back up the volume before upgrading.
 
 ## Privacy and storage
 
@@ -48,12 +56,12 @@ The web upload route validates file size and PDF signature, computes a content h
 
 | Limit | Value |
 | --- | --- |
-| Upload | One PDF at a time, up to 64 MiB |
+| Upload | One PDF per request, up to 64 MiB per file |
 | Document | 1,500 pages, 8 million recognized characters, 5,000 candidates |
-| OCR | Up to 40 qualifying image pages per upload, English and Spanish |
+| OCR | Up to 40 qualifying image pages, plus at most 96 bounded regions within a 120 megapixel budget per PDF |
 | Time | Five minutes per import, 20 seconds per preview |
 
-Password-protected files are rejected. Sparse, complex multi-column or image-heavy layouts can lose structure. Split large scans into smaller PDFs. OCR-derived questions remain ungraded. The application does not infer a key, match separate question and answer documents by number, or solve interactive diagrams.
+Password-protected files are rejected. Sparse, complex multi-column or image-heavy layouts can lose structure. Split large scans into smaller PDFs. OCR needs corroboration or manual review. The application reads printed keys and visible marks. It does not solve the exam or invent absent answers. See the [evaluation protocol](docs/benchmark-policy.md).
 
 ## Develop
 
@@ -96,7 +104,7 @@ The second command is the developer CLI. It can write local diagnostic artifacts
 
 | Path | Responsibility |
 | --- | --- |
-| `app/` | Next.js App Router, uploads, review, practice and source preview action |
+| `app/` | Next.js App Router, uploads, review, practice and private image responses |
 | `components/` | Interactive library, file selection, answer feedback and local progress |
 | `lib/` | Validated parser contract, grading, conflict checks and persistence |
 | `parser/` | Local extractor, canonical model, normalization, CLI and tests |
