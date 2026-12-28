@@ -9,6 +9,13 @@ import pymupdf
 from bootstrap import bootstrap_parser_pythonpath
 
 
+def _page_edge(value, bound):
+    """Snap a page limit that drifted by a few floating-point units in JSON storage."""
+    if value is None or math.isclose(value, bound, rel_tol=0, abs_tol=1e-9):
+        return bound
+    return value
+
+
 def preview(
     path: str,
     number: int,
@@ -21,8 +28,8 @@ def preview(
         if not document.is_pdf or document.needs_pass or not 1 <= number <= len(document):
             raise ValueError("Invalid source page")
         page = document[number - 1]
-        bottom = page.rect.height if bottom is None else bottom
-        right = page.rect.width if right is None else right
+        bottom = _page_edge(bottom, page.rect.height)
+        right = _page_edge(right, page.rect.width)
         if not (
             math.isfinite(left)
             and math.isfinite(right)

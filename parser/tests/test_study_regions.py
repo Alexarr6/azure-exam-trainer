@@ -324,3 +324,12 @@ def test_long_document_title_in_the_same_position_is_not_part_of_the_question(tm
     questions = parse(paper(tmp_path, pages))
     assert len(questions) == 3
     assert all("field course" not in q["questionText"] for q in questions)
+
+
+def test_preview_reconciles_serialized_page_edges_without_permitting_overflow(tmp_path):
+    path = paper(tmp_path, [[(32, "Date: Friday")]])
+    result = study.preview(str(path), 1)
+    assert study.preview(str(path), 1, 0, 640 + 5e-13, 0, 430 + 5e-13) == result
+    for width, height in ((431, 640), (430, 640.000001), (430.000001, 640), (430, float("inf"))):
+        with pytest.raises(ValueError):
+            study.preview(str(path), 1, 0, height, 0, width)
