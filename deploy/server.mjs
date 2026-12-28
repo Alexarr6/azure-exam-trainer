@@ -1,5 +1,6 @@
 import { constants, copyFileSync, existsSync } from 'node:fs';
 import { createServer, request } from 'node:http';
+import { acceptsSubmission } from './submission.mjs';
 
 process.umask(0o077);
 const { TRAINER_ACCESS: mode, TRAINER_HOST: host, TRAINER_LOGIN: login } = process.env;
@@ -26,8 +27,10 @@ const server = createServer((incoming, response) => {
     ? /^(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(authority)
     : authority === host && headers['tailscale-user-login'] === login && incoming.headersDistinct['tailscale-user-login']?.length === 1;
   const origin = `${local ? 'http' : 'https'}://${authority}`;
-  if (!authorized || !url.startsWith('/') || url.startsWith('//') ||
-      (method === 'POST' && headers.origin !== origin)) {
+  const upload = method === 'POST' && url.split('?')[0] === '/api/documents/upload';
+  if (!authorized || incoming.headersDistinct.host?.length !== 1 || !url.startsWith('/') || url.startsWith('//') ||
+      (method === 'POST' && (incoming.headersDistinct.origin?.length !== 1 ||
+        !acceptsSubmission(origin, headers, upload)))) {
     response.writeHead(403).end();
     return;
   }
@@ -35,7 +38,6 @@ const server = createServer((incoming, response) => {
     response.writeHead(405).end();
     return;
   }
-  const upload = method === 'POST' && url.split('?')[0] === '/api/documents/upload';
   if (method === 'POST') {
     const length = Number(headers['content-length']);
     if (!Number.isSafeInteger(length) || length < 1 || length > (upload ? limit : 1048576)) {
@@ -54,6 +56,8 @@ const server = createServer((incoming, response) => {
   for (const key of Object.keys(forwarded)) {
     if (/^(tailscale-|x-forwarded-|x-middleware-|forwarded$|connection$|upgrade$|proxy-|transfer-encoding$)/i.test(key)) delete forwarded[key];
   }
+  delete forwarded['x-trainer-origin'];
+  if (method === 'POST') forwarded.origin = origin;
   forwarded['x-forwarded-host'] = authority;
   forwarded['x-forwarded-proto'] = local ? 'http' : 'https';
   const upstream = request({ hostname: '127.0.0.1', port: 3001, path: url, headers: forwarded, method }, result => {

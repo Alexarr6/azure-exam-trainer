@@ -36,6 +36,7 @@ COPY --from=web /app/.next/standalone ./
 COPY --from=web /app/.next/static .next/static
 COPY --from=web /app/empty.db /app/engine.so.node ./
 COPY --from=parser /app/parser ./parser
+COPY --chmod=0444 deploy/submission.mjs ./submission.mjs
 COPY --chmod=0444 deploy/server.mjs ./serve.mjs
 RUN chmod -R a+rX /app/.next /app/node_modules && chmod a+r server.js empty.db engine.so.node package.json
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 DATABASE_URL=file:/data/study.db UPLOAD_DIR=/data/uploads \

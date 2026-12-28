@@ -15,6 +15,7 @@
 !components/**
 !deploy/
 !deploy/server.mjs
+!deploy/submission.mjs
 !prisma/
 !prisma/schema.prisma
 !parser/

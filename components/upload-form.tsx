@@ -48,7 +48,9 @@ export function UploadForm({ groups }: { groups: string[] }) {
       body.set('examCode', fields.get('examCode') ?? '');
       body.set('file', item.file);
       try {
-        const response = await fetch('/api/documents/upload', { method: 'POST', body });
+        const response = await fetch('/api/documents/upload', {
+          method: 'POST', body, headers: { 'X-Trainer-Origin': window.location.origin },
+        });
         const data = await response.json().catch(() => null);
         result[i] = response.ok && data?.documentId ?
           { file: item.file, id: data.documentId, count: data.questionCount } :

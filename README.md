@@ -40,7 +40,7 @@ A grade measures agreement with the source. The application cannot certify that 
 
 The image also supports a [Tailscale Serve reverse proxy](https://tailscale.com/docs/features/tailscale-serve#identity-headers). Set `TRAINER_ACCESS=tailnet`, `TRAINER_HOST` to the exact device DNS name with HTTPS port, and `TRAINER_LOGIN` to the allowed Tailscale login. Keep these values outside version control. Recreate the service and point [Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) at `http://127.0.0.1:8782`. Use an untagged client that provides the expected user identity.
 
-The gateway checks the host, a single identity header and the origin of browser submissions. Only trust headers inserted by Serve. Keep the backend restricted to loopback and local processes trusted. Do not use Funnel. An authenticated `HEAD /` reports `X-Trainer-Activity` as `idle` or `importing` without returning the library. The image health check tests the internal application separately.
+The gateway checks the host, a single identity header and the origin of browser submissions. If the browser sends the scheme and hostname without the port, the gateway requires the full origin including the port in the same-origin referrer, same-origin fetch metadata, and the expected non-simple action or upload header. An explicit different port is always rejected. Referrers stay within the application. Only trust identity headers inserted by Serve. Keep the backend restricted to loopback and local processes trusted. Do not use Funnel. An authenticated `HEAD /` reports `X-Trainer-Activity` as `idle` or `importing` without returning the library. The image health check tests the internal application separately.
 
 ## Extraction and limits
 
