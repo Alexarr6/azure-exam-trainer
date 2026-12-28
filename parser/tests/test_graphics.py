@@ -438,3 +438,62 @@ def test_do_not_interpret_purpose_as_an_ordered_sequence():
         "In order to prepare breakfast, choose three ingredients in any order.",
     )
     assert result and result["kind"] == "subset" and result["keys"] == [3, 1, 2]
+
+
+def test_visual_similarity_can_only_supplement_unique_caption_agreement():
+    from graphics.cards import _boxed_columns, _text
+    from graphics.labels import reconcile
+
+    source = tray()
+    targets = tray([2, 0, 1])
+    labels = [_text(source, b) for b in _boxed_columns(source)[0]]
+    marks = [_text(targets, b) for b in _boxed_columns(targets)[1]]
+    words = [
+        "Peach",
+        "Multigrain toast",
+        "Fresh water",
+        "Apple pie",
+        "Fresh water",
+        "Peach",
+        "Multigrain toast",
+    ]
+    assert reconcile(labels, marks, [None, 0, 1], words) == [2, 0, 1]
+    assert not reconcile(labels, marks, [None, 3, 1], words)
+    assert not reconcile(labels, marks, [None, 0, 1], words[:4] + ["Peach"] + words[5:])
+    assert not reconcile(labels, marks, [None, 0, 1], words[:4] + ["Salt water"] + words[5:])
+    assert not reconcile(labels, marks, [None, 0, 1], words[:3] + ["Peach"] + words[4:])
+    assert not reconcile(labels, marks, [None, 0, 1], words[:-1])
+
+
+def test_caption_reader_obeys_the_shared_budget():
+    from types import SimpleNamespace
+    from graphics.cards import _boxed_columns
+    from graphics.labels import captions
+
+    image = tray()
+    boxes = [(image, b) for b in _boxed_columns(image)[0]]
+    for regions, pixels in [(0, 1_000_000), (1, 512)]:
+        budget = SimpleNamespace(regions=regions, pixels=pixels)
+        assert not captions(boxes, "unused", budget)
+        assert budget.regions == regions and budget.pixels == pixels
+
+
+def test_caption_ocr_keeps_each_label_in_its_own_slot():
+    import os
+    from types import SimpleNamespace
+    from graphics.cards import _boxed_columns
+    from graphics.labels import captions
+
+    tessdata = os.getenv("TESSDATA_PREFIX")
+    if not tessdata:
+        pytest.skip("Optional OCR language packs are not configured")
+    source = tray()
+    solved = tray([2, 0, 1])
+    boxes = [(source, b) for b in _boxed_columns(source)[0]] + [
+        (solved, b) for b in _boxed_columns(solved)[1]
+    ]
+    budget = SimpleNamespace(regions=2, pixels=10_000_000)
+    names = captions(boxes, tessdata, budget)
+    assert len(names) == 7 and len(set(names)) == 4
+    assert names[4:] == [names[2], names[0], names[1]]
+    assert budget.regions == 1 and budget.pixels < 10_000_000

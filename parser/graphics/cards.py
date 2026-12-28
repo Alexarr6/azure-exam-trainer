@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from itertools import combinations
 from statistics import median
 
+from .labels import captions, reconcile
 from .raster import Box, Raster, similar
 
 SEQUENCE = re.compile(
@@ -132,7 +134,25 @@ def _same_destinations(blank, solution, columns, solved):
     return True
 
 
-def _resolve(blank, solution, columns, labels, ordered, count):
+def _aligned_decks(solution, tokens, labels, repeated, keys):
+    """Only placed tokens may disappear from the original deck."""
+    if len(repeated) > len(tokens):
+        return None
+    marks = [_text(solution, box) for box in repeated]
+    indexes = set(range(len(tokens)))
+    matches = []
+    for subset in combinations(indexes, len(repeated)):
+        if not (indexes - set(subset)).issubset(keys):
+            continue
+        if all(
+            (not text and i in keys) or similar(labels[i], text, 0.84)
+            for i, text in zip(subset, marks)
+        ):
+            matches.append([tokens[i] for i in subset])
+    return matches[0] if len(matches) == 1 else None
+
+
+def _resolve(blank, solution, columns, labels, ordered, count, tessdata, budget):
     tokens = columns[0]
     destinations = columns[1] if len(columns) == 2 else []
     solved = _boxed_columns(solution, strip=True)
@@ -141,23 +161,24 @@ def _resolve(blank, solution, columns, labels, ordered, count):
     filled = solved[-1]
     if destinations and len(filled) != len(destinations):
         return None
-    keys = [_lookup(labels, _text(solution, box)) for box in filled]
-    if None in keys or (ordered and len(set(keys)) != len(keys)):
+    targets = [_text(solution, box) for box in filled]
+    if not all(targets):
+        return None
+    keys = [_lookup(labels, target) for target in targets]
+    if None in keys:
+        pairs = [(blank, box) for box in tokens] + [(solution, box) for box in filled]
+        keys = reconcile(labels, targets, keys, captions(pairs, tessdata, budget))
+    if not keys or (ordered and len(set(keys)) != len(keys)):
         return None
     if len(solved) == 1:
         if ordered and count == len(destinations) and all(b.w > solution.w * 0.6 for b in filled):
             return destinations, keys
         return None
     repeated = solved[0]
-    if len(repeated) != len(tokens):
+    anchors = _aligned_decks(solution, tokens, labels, repeated, keys)
+    if not anchors:
         return None
-    for i, box in enumerate(repeated):
-        text = _text(solution, box)
-        if not text and i in keys:
-            continue
-        if not similar(labels[i], text, 0.84):
-            return None
-    projected = _project(tokens, repeated, filled)
+    projected = _project(anchors, repeated, filled)
     if not projected:
         return None
     if destinations:
@@ -179,7 +200,7 @@ def _resolve(blank, solution, columns, labels, ordered, count):
     return projected, keys
 
 
-def cards(blank: Raster, solution: Raster | None, prompt: str):
+def cards(blank: Raster, solution: Raster | None, prompt: str, *, tessdata=None, budget=None):
     columns = _boxed_columns(blank)
     if not columns:
         return None
@@ -191,7 +212,11 @@ def cards(blank: Raster, solution: Raster | None, prompt: str):
     ordered = bool(SEQUENCE.search(prompt) and not UNORDERED.search(prompt))
     kind = "sequence" if ordered else "match"
     count = _requested_count(prompt)
-    result = _resolve(blank, solution, columns, labels, ordered, count) if solution else None
+    result = (
+        _resolve(blank, solution, columns, labels, ordered, count, tessdata, budget)
+        if solution
+        else None
+    )
     keys = []
     if result:
         if not destinations and not ordered:

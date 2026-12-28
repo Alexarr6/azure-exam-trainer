@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -87,7 +88,7 @@ def _recognize(pdf, blank, solved, prompt, budget):
     source = blank.raster(pdf)
     target = solved.raster(pdf) if solved else None
     if PLACEMENT.search(prompt):
-        return cards(source, target, prompt)
+        return cards(source, target, prompt, tessdata=os.getenv("TESSDATA_PREFIX"), budget=budget)
     return matrix(source, target) or menus(source, target)
 
 
