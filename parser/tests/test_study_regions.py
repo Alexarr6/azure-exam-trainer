@@ -309,3 +309,18 @@ def test_repeated_footer_url_is_not_an_embedded_question(tmp_path):
     questions = parse(paper(tmp_path, pages))
     assert len(questions) == 3
     assert all("https://" not in q["questionText"] for q in questions)
+
+
+def test_long_document_title_in_the_same_position_is_not_part_of_the_question(tmp_path):
+    title = "Guide to the summer field course for beginning students from all regions"
+    pages = []
+    for i in range(1, 4):
+        pages.extend(
+            [
+                [(16, title), (200, f"Question {i}"), (237, "Read the map.")],
+                [(16, title), (102, "Which way?"), (142, "A. West\nB. East\nAnswer: B")],
+            ]
+        )
+    questions = parse(paper(tmp_path, pages))
+    assert len(questions) == 3
+    assert all("field course" not in q["questionText"] for q in questions)

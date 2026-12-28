@@ -118,7 +118,7 @@ def _running_head(line: CanonicalBlock, height: float | None):
     elif text.isdigit():
         key = "#"
     else:
-        if not 3 <= len(text.split()) <= 8 or text.endswith((".", "!", "?", ":", ";")):
+        if len(text.split()) < 3 or len(text) > 160 or text.endswith((".", "!", "?", ":", ";")):
             return None
         if re.match(
             r"^(?:correct |final )?(answer|respuesta|solution|explanation|explicación|references?)\b",
@@ -157,8 +157,12 @@ def _clean_lines(document: CanonicalDocument) -> tuple[list[CanonicalBlock], set
                 lines.append(line)
     output = []
     for line in lines:
-        if id(line) in at_edge and len(margins[at_edge[id(line)]]) >= 3:
-            continue
+        key = at_edge.get(id(line))
+        if key and len(margins[key]) >= 3:
+            if len(line.text.split()) <= 8 or (
+                key[0] <= 3 and len(margins[key]) * 2 >= len(document.pages)
+            ):
+                continue
         if output and line.bbox and output[-1].bbox and line.page_number == output[-1].page_number:
             prev = output[-1]
             if (
