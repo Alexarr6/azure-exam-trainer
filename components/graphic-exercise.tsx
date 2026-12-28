@@ -1,8 +1,8 @@
 'use client';
 
-import Image from 'next/image';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { exerciseImage } from '@/app/documents/source';
+import { SourceImage } from '@/components/source-image';
+import { Icon } from '@/components/ui';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { destinationName, optionCount, optionName, type Zone } from '@/lib/activity';
 import { optionLabel } from '@/lib/review';
 import { activeGraphic, rowKeys, type StudyQuestion } from '@/lib/study';
@@ -14,35 +14,20 @@ export function location([left, top, right, bottom]: Zone): CSSProperties {
 export function Figure({ id, solution = false, onReady, children }: {
   id: string; solution?: boolean; onReady?: (value:boolean) => void; children?: ReactNode;
 }) {
-  const [url, setUrl] = useState<string | null>();
+  const [ready, setReady] = useState(false);
   const [zoom, setZoom] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let current = true;
-    exerciseImage(id, solution ? 'solved' : 'blank').then(value => {
-      if (current) setUrl(value);
-    }, () => { if (current) setUrl(null); });
-    return () => { current = false; };
-  }, [id, solution, attempt]);
-  if (url === undefined) return <p className="note" role="status">Cargando la imagen…</p>;
-  if (!url) return <div className="note" role="alert">
-    No se pudo cargar la imagen del PDF.
-    <button className="text-button" type="button" onClick={() => {
-      setUrl(undefined); setAttempt(attempt+1); onReady?.(false);
-    }}>Reintentar</button>
-  </div>;
-  const title = solution ? 'Solución gráfica del PDF' : 'Área de respuesta';
+  const title = solution ? 'Solución original' : 'Área de respuesta';
   return <section className="exhibits diagram" aria-label={title}>
     <div className="q-meta"><strong>{title}</strong>
-      <button className="text-button" type="button" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
+      <button className="text-button" type="button" disabled={!ready} aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
         {zoom ? 'Ajustar' : 'Ampliar'}
       </button>
     </div>
     <div className={'diagram-scroll' + (zoom ? ' zoomed' : '')} tabIndex={0}>
       <div className="diagram-surface">
-        <Image unoptimized loading="eager" src={url} alt={title} width={1100} height={700}
-          onLoad={() => onReady?.(true)} onError={() => { setUrl(null); onReady?.(false); }} />
-        {children}
+        <SourceImage id={id} part={solution ? 'solved' : 'blank'} alt={title}
+          onReady={value => { setReady(value); onReady?.(value); }} />
+        {ready && children}
       </div>
     </div>
   </section>;
@@ -58,6 +43,7 @@ type Props = {
 };
 
 export function GraphicExercise({ question, selected, reveal, onSelect, onChoose, onReady }: Props) {
+  const [ready, setReady] = useState(false);
   const [active, setActive] = useState('');
   const activity = activeGraphic(question);
   const zones = question.revision?.zones;
@@ -80,11 +66,12 @@ export function GraphicExercise({ question, selected, reveal, onSelect, onChoose
   }
 
   return <div className="graphic">
-    {activity && <p className="hint">{movable
+    {ready && activity && !reveal && <p className="hint">{movable
       ? 'Arrastra cada tarjeta o toca una y después su destino. También puedes usar los selectores.'
-      : 'Toca una opción por fila en la imagen o usa los selectores.'}</p>}
-    {zones && <p className="hint">Toca las zonas de la imagen o elige las letras de abajo.</p>}
-    <Figure id={question.id} onReady={onReady}>
+      : activity.kind === 'menu' ? 'Elige una opción en cada lista. Toca otra para cambiarla.'
+      : 'Marca una casilla por fila. Puedes cambiarla antes de comprobar.'}</p>}
+    {ready && zones && !reveal && <p className="hint">Toca las zonas de la imagen o elige las letras de abajo.</p>}
+    <Figure id={question.id} onReady={value => { setReady(value); onReady(value); }}>
       {zones?.map((zone, i) => {
         const option = question.options[i];
         return <button key={i} style={location(zone)} type="button" className="area custom-zone"
@@ -104,7 +91,7 @@ export function GraphicExercise({ question, selected, reveal, onSelect, onChoose
         const text = destinationName(activity, i) + (movable
           ? (value ? ' · ' + label(value) : ' · vacío')
           : ' · ' + optionName(activity, j));
-        return <button key={i+'-'+j} type="button" className={'area' + (movable ? ' receiver' : '')}
+        return <button key={i+'-'+j} type="button" className={'area ' + (movable ? 'receiver' : activity.kind + '-pick')}
           style={location(box)} aria-label={text} aria-pressed={picked} disabled={reveal}
           onClick={() => place(i, movable ? active : question.options[j].id)}
           onDragOver={e => { if (movable) e.preventDefault(); }}
@@ -113,11 +100,14 @@ export function GraphicExercise({ question, selected, reveal, onSelect, onChoose
             if (movable) place(i,e.dataTransfer.getData('text/plain'));
           }}>
           {movable && <b>{label(value) || i+1}</b>}
+          {!movable && picked && <span className="pick-mark"><Icon name="check" size={16}/></span>}
         </button>;
       }))}
     </Figure>
-    {activity && <fieldset className="graphic-picks" disabled={reveal}>
-      <legend>{unordered ? 'Puedes colocarlas en cualquier orden' : 'Tus respuestas'}</legend>
+    {ready && activity && <fieldset className="graphic-picks" disabled={reveal}>
+      <legend>{unordered ? 'Puedes colocarlas en cualquier orden' : 'Tus respuestas'} <span aria-live="polite">
+        · {selected.filter(Boolean).length} de {activity.slots.length}
+      </span></legend>
       {activity.slots.map((_, i) => {
         const answer = label(selected[i]) ?? '';
         const right = unordered ? keys.includes(answer) : answer === keys[i];

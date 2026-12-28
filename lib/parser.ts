@@ -36,6 +36,5 @@ export async function runParser(filePath: string): Promise<ParseDocumentPayload>
 }
 
 export async function renderPage(filePath: string, page: number, crop?: Crop) {
-  const jpeg = await invoke(filePath, page, crop);
-  return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
+  return invoke(filePath, page, crop);
 }

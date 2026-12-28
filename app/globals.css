@@ -169,6 +169,13 @@ select { border: 1px solid #d5deef; border-radius: 11px; background: white; font
 .excerpt img { display: block; width: 100%; height: auto; }
 .excerpt.large img { min-width: 1100px; }
 .excerpt img + img { border-top: 2px dashed var(--line); }
+img.preview-pending { position: absolute; width: 1px !important; height: 1px !important; opacity: 0; pointer-events: none; }
+.preview-loading, .preview-error { padding: 22px 16px; font-size: 15px; }
+.preview-error p { margin: 6px 0; }
+.pick-mark { display: grid; place-items: center; min-width: 16px; aspect-ratio: 1; background: var(--blue); border-radius: 50%; color: white; pointer-events: none; }
+.grid-pick .pick-mark { width: min(60%, 24px); }
+.menu-pick .pick-mark { justify-self: end; margin-right: 1px; }
+.pick-mark svg { stroke-width: 3; }
 .graphic .hint { margin-top: 20px; font-size: 15px; }
 .diagram-scroll { max-height: min(68vh,750px); overflow: auto; border-radius: 0 0 12px 12px; }
 .diagram-surface { position: relative; }

@@ -1,57 +1,26 @@
-'use server';
-
+import type { PreviewPart } from '@/lib/preview';
 import { readingActivity, readingWindows } from '@/lib/reading';
 import { renderPage } from '@/lib/parser';
 import { prisma } from '@/lib/prisma';
 import { localSource } from '@/lib/storage';
 
-export async function sourcePage(id: string, page: number) {
-  if (typeof id !== 'string' || id.length > 60 || !Number.isInteger(page) || page < 1) return null;
-  try {
+export async function readPreview(id: string, part: PreviewPart) {
+  if (part.kind === 'page') {
     const document = await prisma.document.findUnique({
-      where: { id },
-      select: { filePath: true, pageCount: true },
+      where: { id }, select: { filePath: true, pageCount: true },
     });
-    if (!document || page > (document.pageCount ?? 0)) return null;
-    const file = await localSource(document.filePath);
-    return await renderPage(file, page);
-  } catch {
-    return null;
+    if (!document || part.index > (document.pageCount ?? 0)) return null;
+    return renderPage(await localSource(document.filePath), part.index);
   }
-}
 
-export async function questionExcerpts(questionId: string) {
-  if (typeof questionId !== 'string' || questionId.length > 60) return null;
-  try {
-    const row = await prisma.question.findUnique({
-      where: { id: questionId },
-      select: { confidenceReasons: true, document: { select: { filePath: true, pageCount: true } } },
-    });
-    if (!row) return null;
-    const windows = readingWindows(row.confidenceReasons);
-    if (!windows.length || windows.some(w => w.page > (row.document.pageCount ?? 0))) return null;
-    const file = await localSource(row.document.filePath);
-    const images = [];
-    for (const window of windows) {
-      images.push({ page: window.page, url: await renderPage(file, window.page, window) });
-    }
-    return images;
-  } catch {
-    return null;
-  }
-}
-
-export async function exerciseImage(id: string, side: 'blank' | 'solved') {
-  if (typeof id !== 'string' || id.length > 60 || !['blank','solved'].includes(side)) return null;
-  try {
-    const row = await prisma.question.findUnique({
-      where: { id }, select: { confidenceReasons: true, document: { select: { filePath: true, pageCount: true } } },
-    });
-    if (!row) return null;
-    const rect = readingActivity(row.confidenceReasons)?.[side];
-    if (!rect || rect.page > (row.document.pageCount ?? 0)) return null;
-    return await renderPage(await localSource(row.document.filePath), rect.page, rect);
-  } catch {
-    return null;
-  }
+  const row = await prisma.question.findUnique({
+    where: { id },
+    select: { confidenceReasons: true, document: { select: { filePath: true, pageCount: true } } },
+  });
+  if (!row) return null;
+  const rect = part.kind === 'excerpt'
+    ? readingWindows(row.confidenceReasons)[part.index - 1]
+    : readingActivity(row.confidenceReasons)?.[part.kind];
+  if (!rect || rect.page > (row.document.pageCount ?? 0)) return null;
+  return renderPage(await localSource(row.document.filePath), rect.page, rect);
 }
