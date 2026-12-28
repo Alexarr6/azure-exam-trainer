@@ -1,0 +1,30 @@
+services:
+  trainer:
+    image: azure-exam-trainer/app:${TRAINER_REVISION:-local}
+    build:
+      context: .
+      args:
+        REVISION: ${TRAINER_REVISION:-local}
+    user: "10001:10001"
+    init: true
+    restart: unless-stopped
+    environment:
+      TRAINER_ACCESS: ${TRAINER_ACCESS:-local}
+      TRAINER_HOST: ${TRAINER_HOST:-}
+      TRAINER_LOGIN: ${TRAINER_LOGIN:-}
+    volumes:
+      - library:/data
+    ports:
+      - "127.0.0.1:${TRAINER_PORT:-8782}:3000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    pids_limit: 192
+    mem_limit: 1536m
+    cpus: 2
+    stop_grace_period: 35s
+volumes:
+  library:
