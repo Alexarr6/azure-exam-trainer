@@ -1,5 +1,5 @@
 import { activeGraphic, canGrade, responseRows, rowKeys, type Origin, type StudyQuestion } from '@/lib/study';
-import { markPrintedCopies, printedPrompt } from '@/lib/printed-copies';
+import { markPrintedCopies, printedList, printedPrompt } from '@/lib/printed-copies';
 import { optionLabel } from '@/lib/review';
 
 export function groupName(value: string | null | undefined) {
@@ -15,9 +15,9 @@ export function identity(question: StudyQuestion) {
   const shape = activity?.kind ?? question.revision?.kind ?? 'choice';
   const fields = activity?.slots.map(row => row.length) ?? question.revision?.rows.map(clean) ?? [];
   const stem = clean(question.questionText);
-  const prompt = activity && !question.revision ? question.sharedStem ?? printedPrompt(stem) : stem;
+  const prompt = activity && !question.revision ? question.sharedStem ?? printedPrompt(stem) : printedList(stem);
   return JSON.stringify([prompt, question.options.map(o => clean(o.text)),
-    shape, fields, question.revision?.zones ?? []]);
+    shape, fields, question.revision?.zones ?? [], question.printedVariant]);
 }
 
 export function uniqueQuestions(questions: StudyQuestion[]) {
@@ -101,7 +101,8 @@ function applyClaims(items: StudyQuestion[], solutions: StudyQuestion[]) {
   for (const item of items) {
     const missing = eligibleForJoin(item);
     const donor = candidates.find(({ q }) =>
-      q.documentId !== item.documentId && !q.revision && !q.requiredExcerpt);
+      q.documentId !== item.documentId && !q.revision && !q.requiredExcerpt &&
+      clean(q.questionText) === clean(item.questionText));
     const recovered = item.flags.length === 1 && item.flags[0] === 'region-ocr' &&
       donor && donor.q.options.length > 0 && selectedKey(item) === donor.key;
     if (!canGrade(item) && !missing && !recovered && !inconsistent.includes(item)) continue;
@@ -140,8 +141,8 @@ export function buildBank(input: StudyQuestion[]) {
   const playable: StudyQuestion[] = [];
   let conflicts = 0;
   for (const group of groups.values()) {
-    const stem = clean(group[0].questionText);
-    const donors = variants.get(stem)?.size === 1 ? open.get(stem) ?? [] : [];
+    const stems = new Set(group.map(q => clean(q.questionText)));
+    const donors = [...stems].flatMap(stem => variants.get(stem)?.size === 1 ? open.get(stem) ?? [] : []);
     applyClaims(group, donors);
     if (group.some(q => q.flags.includes('library-conflict'))) conflicts++;
     const preferred = group.filter(canGrade).sort(preference)[0];

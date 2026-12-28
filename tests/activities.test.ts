@@ -126,6 +126,34 @@ describe('printed copies', () => {
     expect(bank.records[2].flags).toContain('ambiguous-copy');
   });
 
+  it('keeps a paler print of the same words and drawing in the same conflict group', () => {
+    const dark = exercise(context+statement, 'a', [0,0], 'e8a4c002'.repeat(96));
+    const pale = exercise(context+statement, 'b', [1,1], '74526001'.repeat(96));
+    const result = buildBank([dark,pale]);
+    expect(result.playable).toHaveLength(0);
+    expect(result.conflicts).toBe(1);
+  });
+
+  it('keeps different diagrams with the same wording and shape apart', () => {
+    const full = exercise(context+statement, 'a');
+    const changed = exercise(context+statement, 'b', [0,0], '000000ff'.repeat(96));
+    for (const rows of [[full,changed],[changed,full]]) {
+      const bank = buildBank(rows);
+      expect(bank.playable).toHaveLength(2);
+      expect(bank.conflicts).toBe(0);
+    }
+  });
+
+  it('recognizes a truncated final sentence only against a unique matching diagram', () => {
+    const label = 'Calculate the time that is needed to prepare the baskets for the next gathering';
+    const long = exercise(context+label+' using this new schedule.', 'a');
+    const short = exercise(label,'b');
+    expect(buildBank([long,short]).playable.map(q=>q.id)).toEqual(['a']);
+    for (const change of [label+'?',label+' now',label.replace('is','is not')]) {
+      expect(buildBank([long,exercise(change,'other')]).playable).toHaveLength(2);
+    }
+  });
+
   it('keeps printed signatures bounded and optional', () => {
     expect(activitySchema.safeParse({...grid,sketch:pattern}).success).toBe(true);
     for(const sketch of [pattern.slice(2),'f'.repeat(769),'Z'.repeat(768)]) {

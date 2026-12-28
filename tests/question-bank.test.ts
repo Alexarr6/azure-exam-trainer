@@ -46,6 +46,21 @@ describe('private question bank', () => {
     expect(groupName('  bio   22')).toBe('BIO 22');
   });
 
+  it('groups decorative lists without transferring a key between different texts', () => {
+    const plain = 'Pack these supplies for the trip: Bottles of water A large bag An alarm. What is missing?';
+    const list = 'Pack these supplies for the trip: • Bottles of water • A large bag • An alarm. What is missing?';
+    const a = row('complete', 'A', plain);
+    const b = row('illustrated', 'A', list);
+    const without = row('missing', null, list);
+    for (const data of [[a, b], [b, a]]) expect(buildBank(data).playable).toHaveLength(1);
+    expect(buildBank([a, without]).records[1].linked).toBeUndefined();
+    expect(buildBank([a, row('conflict', 'B', list)]).conflicts).toBe(1);
+    for (const same of ['• X • Y', 'X • Y', 'X + Y + Z', 'X - Y - Z']) {
+      const simpler = same.replace(/[•+-] /g, '');
+      expect(buildBank([row('a','C',same),row('b','C',simpler)]).playable).toHaveLength(2);
+    }
+  });
+
   it('checks variants, the entire prompt and separate documents before combining keys', () => {
     const q = row('a',null);
     const key = solution('donor','Taupe');

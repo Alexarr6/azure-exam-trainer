@@ -81,6 +81,7 @@ export async function catalog() {
   });
   const rows = new Map<string, StudyQuestion[]>();
   for (const bank of banks) for (const q of bank.records) {
+    if (q.activity?.sketch) delete q.activity.sketch;
     if (!rows.has(q.documentId!)) rows.set(q.documentId!, []);
     rows.get(q.documentId!)!.push(q);
   }
