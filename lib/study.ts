@@ -1,3 +1,4 @@
+import { formKind, optionCount, type Activity } from '@/lib/activity';
 import { optionLabel, type Correction } from '@/lib/review';
 
 export type Origin = { id: string; title: string; page: number | null; ordinal: number };
@@ -22,6 +23,7 @@ export type StudyQuestion = {
   requiredExcerpt?: boolean;
   version?: string;
   revision?: Correction;
+  activity?: Activity;
   linked?: Origin;
   conflicts?: Origin[];
   duplicates?: number;
@@ -38,15 +40,37 @@ export function studyQuestion({ confidenceReasons, ...fields }: Omit<StudyQuesti
   return { ...fields, flags };
 }
 
+export function activeGraphic(question: StudyQuestion) {
+  const { activity, revision } = question;
+  if (!activity?.slots.length) return;
+  if (!revision) return activity;
+  const rows = activity.kind === 'subset' ? 0 : activity.slots.length;
+  const options = activity.cards.length || Math.max(...activity.slots.map(line => line.length));
+  if (revision.kind === formKind(activity) && revision.rows.length === rows && revision.options.length === options) return activity;
+}
+
+export function responseRows(question: StudyQuestion) {
+  return question.revision?.rows.length ?? question.activity?.slots.length ?? 0;
+}
+
+export function rowKeys(question: StudyQuestion) {
+  return question.revision?.keys ?? question.activity?.keys.map(optionLabel) ?? [];
+}
+
 export function canGrade(question: StudyQuestion) {
   if (question.needsReview || !question.finalAnswer || question.options.length < 2) return false;
   if (question.requiredExcerpt && !question.excerptCount) return false;
   if (!question.questionText.trim() || question.options.some((option, i) =>
     !option.text.trim() || option.label !== optionLabel(i))) return false;
   if (new Set(question.options.map(option => option.text.normalize().trim().replace(/\s+/g,' '))).size !== question.options.length) return false;
-  if (question.revision && question.revision.kind !== 'choice') {
-    return question.revision.rows.length === question.revision.keys.length &&
-      question.revision.keys.every(key => question.options.some(o => o.label === key));
+  if (question.revision?.kind === 'zones' && !question.activity) return false;
+  const graphic = activeGraphic(question);
+  if (question.activity && !question.revision && (!graphic?.solved || !graphic.keys.length)) return false;
+  if (responseRows(question)) {
+    const keys = rowKeys(question);
+    if (responseRows(question) !== keys.length || question.finalAnswer !== keys.join(',')) return false;
+    return keys.every((key, index) => question.options.some(o => o.label === key) &&
+      (!graphic || key.charCodeAt(0) - 65 < optionCount(graphic, index)));
   }
   const keys = question.finalAnswer.split(/[,/ ]+/).filter(Boolean);
   const correct = question.options.filter(option => option.isCorrect);
@@ -56,10 +80,12 @@ export function canGrade(question: StudyQuestion) {
 
 export function evaluate(question: StudyQuestion, selected: string[]): Answer {
   if (!canGrade(question)) return { selected, outcome: 'review' };
-  if (question.revision && question.revision.kind !== 'choice') {
-    const keys = question.revision.keys;
+  if (responseRows(question)) {
+    const keys = rowKeys(question);
+    const unordered = question.activity?.kind === 'subset';
     const right = selected.length === keys.length && keys.every((key, index) =>
-      question.options.some(option => option.id === selected[index] && option.label === key));
+      question.options.some(option => option.label === key &&
+        (unordered ? selected.includes(option.id) : option.id === selected[index])));
     return { selected, outcome: right ? 'right' : 'wrong' };
   }
   const expected = question.options.filter(option => option.isCorrect);
@@ -87,7 +113,7 @@ export function readProgress(questions: StudyQuestion[], value: string | null) {
   for (const question of questions) {
     const ids = data?.selections?.[question.id];
     if (!Array.isArray(ids)) continue;
-    const rows = question.revision && question.revision.kind !== 'choice' ? question.revision.rows.length : 0;
+    const rows = responseRows(question);
     const validCount = rows ? ids.length === rows : (ids.length > 0 || !canGrade(question)) && new Set(ids).size === ids.length;
     if (validCount && ids.every(id => question.options.some(option => option.id === id))) {
       attempts[question.id] = evaluate(question, ids);
@@ -113,6 +139,11 @@ export function reviewMessage(question: StudyQuestion) {
   }
   if (flags.includes('region-ocr')) return 'Opciones recuperadas por OCR. Contrasta el texto y la clave antes de confirmar.';
   if (flags.includes('superseded')) return 'Se ha comprobado otra solución con una referencia. Consulta la corrección del banco.';
+  if (question.activity && !question.activity.keys.length) {
+    return question.activity.solved
+      ? 'Compara tu respuesta con la imagen resuelta. Hay marcas que requieren confirmación.'
+      : 'Falta una solución gráfica inequívoca. Puedes completar la clave en «Corregir o completar».';
+  }
   if (flags.includes('visual-context') || flags.includes('case-context')) return 'Consulta la página original para ver el caso, la tabla o la imagen.';
   if (flags.includes('ocr')) return 'Texto reconocido en un escaneo. Compruébalo con el original.';
   if (flags.includes('conflicting-keys')) return 'Hay varias soluciones que no coinciden.';

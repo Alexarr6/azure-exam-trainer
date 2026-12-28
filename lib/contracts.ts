@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { activitySchema } from '@/lib/activity';
 import { windowsSchema } from '@/lib/review';
 
 import { llmNormalizationStageSchema } from '@/lib/parser-backbone';
@@ -50,6 +51,7 @@ export const normalizedQuestionSchema = z.object({
   parseConfidence: z.number().min(0).max(1),
   confidenceReasons: z.array(confidenceReasonSchema).default([]),
   regions: windowsSchema.optional(),
+  activity: activitySchema.optional(),
   needsReview: z.boolean().default(true),
   topic: z.string().nullable().optional(),
 });

@@ -1,6 +1,6 @@
 'use server';
 
-import { readingWindows } from '@/lib/reading';
+import { readingActivity, readingWindows } from '@/lib/reading';
 import { renderPage } from '@/lib/parser';
 import { prisma } from '@/lib/prisma';
 import { localSource } from '@/lib/storage';
@@ -36,6 +36,21 @@ export async function questionExcerpts(questionId: string) {
       images.push({ page: window.page, url: await renderPage(file, window.page, window) });
     }
     return images;
+  } catch {
+    return null;
+  }
+}
+
+export async function exerciseImage(id: string, side: 'blank' | 'solved') {
+  if (typeof id !== 'string' || id.length > 60 || !['blank','solved'].includes(side)) return null;
+  try {
+    const row = await prisma.question.findUnique({
+      where: { id }, select: { confidenceReasons: true, document: { select: { filePath: true, pageCount: true } } },
+    });
+    if (!row) return null;
+    const rect = readingActivity(row.confidenceReasons)?.[side];
+    if (!rect || rect.page > (row.document.pageCount ?? 0)) return null;
+    return await renderPage(await localSource(row.document.filePath), rect.page, rect);
   } catch {
     return null;
   }

@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { readFile } from 'node:fs/promises';
+import { storedActivity } from '@/lib/activity';
 import { normalizedQuestionSchema, type ParseDocumentPayload } from '@/lib/contracts';
 import { sha256 } from '@/lib/hash';
 import { runParser } from '@/lib/parser';
@@ -14,6 +15,11 @@ function savedReading(reasons: unknown) {
   if (entry) return normalizedQuestionSchema.safeParse(entry.reading).data;
 }
 
+export function readingActivity(reasons: unknown) {
+  const reading = savedReading(reasons);
+  return reading ? reading.activity : storedActivity(reasons);
+}
+
 export function readingWindows(reasons: unknown) {
   const reading = savedReading(reasons);
   return reading ? reading.regions ?? [] : sourceWindows(reasons);
@@ -24,11 +30,11 @@ export function applyReading(raw: StudyQuestion, reasons: unknown): StudyQuestio
   const flags = reading?.confidenceReasons ?? reasons;
   const requiredExcerpt = Array.isArray(flags) && flags.some(r => r?.code === 'context-attached');
   const excerptCount = reading ? reading.regions?.length ?? 0 : sourceWindows(reasons).length;
-  if (!reading) return { ...raw, requiredExcerpt, excerptCount };
+  if (!reading) return { ...raw, requiredExcerpt, excerptCount, activity: storedActivity(reasons) };
 
   return studyQuestion({
     ...raw,
-    requiredExcerpt, excerptCount,
+    requiredExcerpt, excerptCount, activity: reading.activity,
     questionText: reading.questionText,
     explanation: reading.explanation ?? null,
     referencesRaw: reading.references.join('\n') || null,

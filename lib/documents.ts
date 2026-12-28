@@ -88,6 +88,7 @@ export async function persistParsedDocument(input: DocumentBaseInput & {
           references: question.references as Prisma.InputJsonValue,
           confidenceReasons: [
             ...question.confidenceReasons,
+            ...(question.activity ? [{ code: 'graphic-exercise', severity: 'info', activity: question.activity }] : []),
             ...(question.regions ? [{ code: 'source-windows', severity: 'info', windows: question.regions }] : []),
           ] as Prisma.InputJsonValue,
           parseConfidence: question.parseConfidence,

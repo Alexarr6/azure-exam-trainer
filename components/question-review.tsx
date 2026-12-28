@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { FormattedExamText, LinkifiedText } from '@/components/exam-text';
 import { Icon } from '@/components/ui';
 import Link from 'next/link';
+import { Figure, GraphicExercise } from '@/components/graphic-exercise';
 import { Placements } from '@/components/placements';
 import { RevisionEditor } from '@/components/revision-editor';
 import { Excerpts } from '@/components/excerpts';
 import { SourceViewer } from '@/components/source-viewer';
-import { canGrade, evaluate, reviewMessage, type Answer, type StudyQuestion } from '@/lib/study';
+import { activeGraphic, canGrade, evaluate, responseRows, reviewMessage, type Answer, type StudyQuestion } from '@/lib/study';
 
 type Props = {
   question: StudyQuestion;
@@ -21,6 +22,7 @@ type Props = {
 
 export function QuestionReview({ question, answer, documentId, pages, practice, onCheck }: Props) {
   const [loaded, setLoaded] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const selected = answer?.selected ?? picked;
   const graded = canGrade(question);
@@ -28,9 +30,11 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   const feedback = answer?.outcome;
   const reveal = !!answer;
   const source = question.sourcePage;
-  const complex = question.revision && question.revision.kind !== 'choice';
-  const complete = complex ? question.revision!.rows.every((_, i) => selected[i]) : !!selected.length;
-  const wait = !!question.requiredExcerpt && !loaded;
+  const graphic = activeGraphic(question);
+  const fields = graphic?.slots.length ?? responseRows(question);
+  const complete = fields ? selected.length === fields && selected.every(Boolean) : !!selected.length;
+  const wait = (!!question.requiredExcerpt && !loaded) || (!!question.activity && !imageLoaded) ||
+    (!!question.activity && !!question.excerptCount && !loaded);
   const validOptions = question.options.length > 1;
 
   function choose(id: string) {
@@ -53,7 +57,9 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
         {question.conflicts.map((item, index) => <Link key={index} prefetch={false} className="text-button"
           href={'/documents/' + item.id + '?item=' + item.ordinal}>Contrastar con {item.title} · pág. {item.page}</Link>)}
       </div> : null}
-      {complex ? <Placements question={question} selected={selected} reveal={reveal} onSelect={setPicked} /> : validOptions && (
+      {question.activity && <GraphicExercise question={question} reveal={reveal} selected={selected}
+        onChoose={choose} onSelect={setPicked} onReady={setImageLoaded} />}
+      {!graphic && (fields ? <Placements question={question} selected={selected} reveal={reveal} onSelect={setPicked} /> : validOptions && (
         <fieldset className="options" aria-describedby="stem" disabled={reveal || wait}>
           <legend>{multiple ? 'Selecciona todas las opciones correctas' : 'Elige una opción'}</legend>
           {question.options.map(option => {
@@ -72,7 +78,7 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
             );
           })}
         </fieldset>
-      )}
+      ))}
       <div role="status" aria-live="polite">
         {reveal && (
           <div className={`feedback ${feedback}`}>
@@ -82,10 +88,11 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
             {question.finalAnswer && <p>{question.revision ? 'Tu corrección' : question.linked ? 'Solución vinculada' : source ? 'Solución del PDF' : 'Solución del ejemplo'} · <b>{question.finalAnswer}</b></p>}
             {question.linked && <p>Coincide con {question.linked.title} · pág. {question.linked.page}</p>}
             {question.revision?.url && <p>Revisada por ti con una referencia de Microsoft Learn.</p>}
-            {!question.finalAnswer && !question.explanation && <p>No se pudo identificar una solución. Puedes contrastarla con el original.</p>}
+            {!question.finalAnswer && !question.explanation && !question.activity?.solved && <p>No se pudo identificar una solución. Puedes contrastarla con el original.</p>}
           </div>
         )}
       </div>
+      {reveal && question.activity?.solved && <Figure id={question.id} solution />}
       {reveal && (question.explanation || question.referencesRaw) && (
         <details className="rationale" open={!validOptions || !source}>
           <summary>Explicación y referencias</summary>
@@ -96,7 +103,7 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
       {!reveal && (
         <div className="check-row">
           <button type="button" className="button primary" disabled={graded && (wait || !complete)} onClick={() => onCheck(evaluate(question, selected))}>
-            {graded ? 'Comprobar respuesta' : question.finalAnswer || question.explanation ? 'Mostrar solución' : 'Marcar como repasada'}
+            {graded ? 'Comprobar respuesta' : question.finalAnswer || question.explanation || question.activity?.solved ? 'Mostrar solución' : 'Marcar como repasada'}
           </button>
         </div>
       )}

@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { correctionSchema, savedCorrection } from '@/lib/review';
+import { readingActivity } from '@/lib/reading';
 import { getDocument } from '@/lib/documents';
 import { prisma } from '@/lib/prisma';
 
@@ -11,6 +12,7 @@ export async function recordCorrection(id: string, version: string, draft: unkno
     where: { id }, select: { documentId: true, updatedAt: true, confidenceReasons: true },
   });
   if (!row || row.updatedAt.toISOString() !== version) return false;
+  if (parsed.success && parsed.data.kind === 'zones' && !readingActivity(row.confidenceReasons)) return false;
   if (draft === null && !savedCorrection(row.confidenceReasons)) return false;
   if (parsed.success && !parsed.data.url) {
     const source = (await getDocument(row.documentId))?.questions.find(question => question.id === id);

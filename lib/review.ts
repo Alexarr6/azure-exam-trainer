@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { distinctZones, zoneSchema } from '@/lib/activity';
 
 export const windowsSchema = z.array(z.object({
   page: z.number().int().min(1).max(1500),
@@ -20,7 +21,8 @@ export function officialLink(value: string) {
 
 const line = z.string().trim().min(1).max(1200);
 export const correctionSchema = z.object({
-  kind: z.enum(['choice', 'table', 'match', 'order']),
+  kind: z.enum(['choice', 'table', 'match', 'order', 'zones']),
+  zones: z.array(zoneSchema).min(2).max(10).optional(),
   prompt: z.string().trim().min(1).max(12000),
   options: z.array(line).min(2).max(10),
   rows: z.array(line).max(24),
@@ -35,11 +37,17 @@ export const correctionSchema = z.object({
   if (entry.keys.some(key => key.charCodeAt(0) - 65 >= entry.options.length)) {
     fail('La solución hace referencia a una opción que falta.');
   }
-  if ((entry.kind === 'choice' || entry.kind === 'order') && new Set(entry.keys).size !== entry.keys.length) {
+  const selection = entry.kind === 'choice' || entry.kind === 'zones';
+  if (entry.kind === 'zones') {
+    if (!entry.zones || entry.zones.length !== entry.options.length || !distinctZones(entry.zones)) {
+      fail('Marca entre dos y diez zonas separadas en la imagen.');
+    }
+  } else if (entry.zones) fail('Las zonas solo se usan con una imagen.');
+  if ((selection || entry.kind === 'order') && new Set(entry.keys).size !== entry.keys.length) {
     fail('La solución contiene letras repetidas.');
   }
-  if (entry.kind === 'choice' && entry.rows.length) fail('No se necesitan filas para un test.');
-  if (entry.kind !== 'choice' && (entry.rows.length < 2 || entry.rows.length !== entry.keys.length)) {
+  if (selection && entry.rows.length) fail('No se necesitan filas para un test.');
+  if (!selection && (entry.rows.length < 2 || entry.rows.length !== entry.keys.length)) {
     fail('Indica una solución para cada fila.');
   }
   if (entry.kind === 'order' && entry.rows.length !== entry.options.length) fail('Ordena todas las opciones.');

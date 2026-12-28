@@ -1,4 +1,4 @@
-import { canGrade, type Origin, type StudyQuestion } from '@/lib/study';
+import { activeGraphic, canGrade, responseRows, rowKeys, type Origin, type StudyQuestion } from '@/lib/study';
 import { optionLabel } from '@/lib/review';
 
 export function groupName(value: string | null | undefined) {
@@ -10,9 +10,11 @@ function clean(value: string) {
 }
 
 export function identity(question: StudyQuestion) {
-  const shape = question.revision?.kind ?? 'choice';
+  const activity = activeGraphic(question);
+  const shape = activity?.kind ?? question.revision?.kind ?? 'choice';
+  const fields = activity?.slots.map(row => row.length) ?? question.revision?.rows.map(clean) ?? [];
   return JSON.stringify([clean(question.questionText), question.options.map(o => clean(o.text)),
-    shape, question.revision?.rows.map(clean) ?? []]);
+    shape, fields, question.revision?.zones ?? []]);
 }
 
 export function uniqueQuestions(questions: StudyQuestion[]) {
@@ -32,19 +34,22 @@ function origin(q: StudyQuestion): Origin {
 
 function eligibleForJoin(q: StudyQuestion) {
   return q.flags.length === 1 && q.flags[0] === 'final-answer-missing' &&
-    !q.finalAnswer && q.options.length >= 2 && !q.excerptCount &&
+    !q.finalAnswer && q.options.length >= 2 && !q.excerptCount && !q.activity &&
     q.options.every((o, i) => o.label === optionLabel(i) && clean(o.text)) &&
     new Set(q.options.map(o => clean(o.text))).size === q.options.length;
 }
 
 function textualSolution(q: StudyQuestion) {
-  return q.documentId && !q.options.length && q.finalAnswer && q.finalAnswer.length > 1 &&
+  return q.documentId && !q.activity && !q.options.length && q.finalAnswer && q.finalAnswer.length > 1 &&
     q.flags.includes('options-missing') &&
     q.flags.every(f => f === 'options-missing' || f === 'final-answer-unmapped');
 }
 
 function selectedKey(q: StudyQuestion) {
-  if (q.revision && q.revision.kind !== 'choice') return q.revision.keys.join(',');
+  if (responseRows(q)) {
+    const keys = rowKeys(q);
+    return (q.activity?.kind === 'subset' ? [...keys].sort() : keys).join(',');
+  }
   return q.options.filter(o => o.isCorrect).map(o => o.label).join(',');
 }
 
@@ -73,7 +78,7 @@ function keyText(value: string) {
 function claimsFor(items: StudyQuestion[], solutions: StudyQuestion[]) {
   const claims = items.filter(canGrade).sort(preference).map(q => ({ q, key: selectedKey(q) }));
   const target = items.find(eligibleForJoin) ?? claims[0]?.q;
-  if (!target || items.some(q => q.revision || q.requiredExcerpt)) return claims;
+  if (!target || items.some(q => q.revision || q.requiredExcerpt || q.activity)) return claims;
   const choices = new Map<string, string[]>();
   for (const option of target.options) record(choices, keyText(option.text), option.label);
   for (const q of [...solutions].sort(preference)) {
