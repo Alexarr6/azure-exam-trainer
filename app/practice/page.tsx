@@ -1,123 +1,91 @@
+import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
-import {
-  Callout,
-  EmptyState,
-  MetricCard,
-  PageHeader,
-  QuestionCard,
-  StatusBadge,
-  questionStats,
-  statusVariant,
-  prettifyStatus,
-} from '@/components/ui';
+import Form from 'next/form';
+import { Resume } from '@/components/resume';
+import { practiceOrder, selectPractice } from '@/lib/practice';
+import { Icon } from '@/components/ui';
+import { Study } from '@/components/study';
 import { getDocument, listDocuments } from '@/lib/documents';
+import { canGrade, studyQuestion } from '@/lib/study';
+import { exampleQuestions } from '@/lib/example';
 
-export default async function PracticePage({ searchParams }: { searchParams?: Promise<{ documentId?: string }> }) {
-  const resolved = searchParams ? await searchParams : {};
-  const documents = await listDocuments();
-  const activeDocumentId = resolved.documentId ?? documents[0]?.id;
-  const activeDocument = activeDocumentId ? await getDocument(activeDocumentId) : null;
-  const questions = activeDocument?.questions ?? [];
-  const stats = questionStats(questions);
-  const isBlocked = !activeDocument || activeDocument.status === 'parse_failed' || questions.length === 0;
-  const hasReviewIssues = stats.reviewNeeded > 0 || (activeDocument?.lowConfidenceCount ?? 0) > 0;
+export const metadata = { title: 'Práctica' };
 
-  return (
-    <div className="page-stack">
-      <PageHeader
-        eyebrow="Preview only"
-        title="Practice hub"
-        description="Choose a parsed document and inspect whether it is ready for a future practice session."
-      />
+type Search = { documentId?: string; demo?: string; size?: string; order?: string; start?: string };
 
-      <section className="card section-stack" aria-labelledby="document-selector-title">
-        <div>
-          <h2 id="document-selector-title">Choose document</h2>
-          <p className="muted">Loading a preview does not create a practice session or write to the database.</p>
-        </div>
+export default async function PracticePage({ searchParams }: { searchParams: Promise<Search> }) {
+  const params = await searchParams;
+  const example = params.demo === '1';
+  const id = typeof params.documentId === 'string' ? params.documentId : '';
+  const session = example || params.start === '1';
 
-        {documents.length === 0 ? (
-          <EmptyState
-            title="No practice-ready documents"
-            body="Parse a PDF first, then review low-confidence questions before practicing."
-            action={<Link className="button button-primary" href="/">Upload a PDF</Link>}
-          />
-        ) : (
-          <form className="selector-form">
-            <label className="field" htmlFor="documentId">
-              <span>Document</span>
-              <select id="documentId" name="documentId" defaultValue={activeDocumentId}>
-                {documents.map((document) => (
-                  <option key={document.id} value={document.id}>
-                    {document.title} — {document.detectedCount} questions — {prettifyStatus(document.status)}
-                  </option>
-                ))}
+  if (!session) {
+    const documents = await listDocuments();
+    const available = documents.filter(doc => doc.detectedCount > doc.lowConfidenceCount);
+    const selected = available.find(doc => doc.id === id) || available[0];
+    const seed = randomUUID();
+    return (
+      <div className="narrow">
+        <span className="kicker">Modo práctica</span>
+        <h1>Prepara una sesión</h1>
+        <p>Practica con las preguntas que tienen una solución identificable. Las demás siguen en el repaso del documento.</p>
+        {selected ? (
+          <Form className="sheet setup" action="/practice" prefetch={false}>
+            <input type="hidden" name="start" value="1" />
+            <Resume ids={available.map(doc => doc.id)} />
+            <label>Documento
+              <select name="documentId" defaultValue={selected.id}>
+                {available.map(doc => <option key={doc.id} value={doc.id}>{doc.title} · {doc.detectedCount - doc.lowConfidenceCount} con nota</option>)}
               </select>
             </label>
-            <button className="button button-primary" type="submit">Load preview</button>
-          </form>
-        )}
-      </section>
-
-      {activeDocument ? (
-        <section className="section-stack" aria-labelledby="readiness-title">
-          <div className="section-title-row">
-            <div>
-              <h2 id="readiness-title">Readiness</h2>
-              <p className="muted">Selected document: {activeDocument.title}</p>
-            </div>
-            <StatusBadge label={prettifyStatus(activeDocument.status)} variant={statusVariant(activeDocument.status)} />
-          </div>
-
-          <div className="metrics-grid">
-            <MetricCard label="Questions available" value={questions.length} variant={questions.length > 0 ? 'success' : 'error'} />
-            <MetricCard label="Review suggested" value={stats.reviewNeeded} variant={stats.reviewNeeded > 0 ? 'warning' : 'success'} />
-            <MetricCard label="Missing answers" value={stats.missingAnswers} variant={stats.missingAnswers > 0 ? 'error' : 'success'} />
-            <MetricCard label="Low-confidence stored" value={activeDocument.lowConfidenceCount} variant={activeDocument.lowConfidenceCount > 0 ? 'warning' : 'success'} />
-          </div>
-
-          {isBlocked ? (
-            <Callout title="Practice preview unavailable" variant="error">
-              <p>This document has no usable questions or failed parsing. Review the document before practice.</p>
-            </Callout>
-          ) : hasReviewIssues ? (
-            <Callout title="Practice is available as preview, but review these items first" variant="warning">
-              <p>Some questions have low confidence, missing data, or review flags. Treat this as a QA preview, not a finished exam engine.</p>
-            </Callout>
-          ) : (
-            <Callout title="Ready for practice preview" variant="success">
-              <p>This document has enough clean questions for a credible preview.</p>
-            </Callout>
-          )}
-
-          <div className="action-row">
-            <button className="button button-primary" type="button" disabled>
-              Start practice — coming next
-            </button>
-            <span className="muted">Real session creation should be a deliberate POST/server action, not a page render.</span>
-            <Link className="button button-secondary" href={`/documents/${activeDocument.id}`}>Review selected document</Link>
-          </div>
-        </section>
-      ) : null}
-
-      <section className="section-stack" aria-labelledby="session-preview-title">
-        <div className="section-title-row">
-          <div>
-            <h2 id="session-preview-title">Session preview</h2>
-            <p className="muted">Up to 20 questions, shown without creating a practice session.</p>
-          </div>
-        </div>
-
-        {!activeDocument ? (
-          <EmptyState title="No document selected" body="Choose a parsed document to preview available questions." />
-        ) : questions.length === 0 ? (
-          <EmptyState title="No questions to preview" body="This document needs a successful parse before practice can be useful." />
+            <label>Preguntas por sesión
+              <select name="size" defaultValue="10">
+                <option value="10">Hasta 10</option><option value="20">Hasta 20</option>
+                <option value="50">Hasta 50</option><option value="all">Todas</option>
+              </select>
+            </label>
+            <label>Orden de las preguntas
+              <select name="order" defaultValue={seed}>
+                <option value={seed}>Al azar</option>
+                <option value="source">Orden del PDF</option>
+              </select>
+            </label>
+            <button type="submit" className="button primary">Empezar <Icon name="right" /></button>
+          </Form>
         ) : (
-          <div className="question-list">
-            {questions.slice(0, 20).map((question) => <QuestionCard key={question.id} question={question} preview />)}
-          </div>
+          <section className="sheet empty">
+            <h2>{documents.length ? 'Tus documentos necesitan revisión' : 'Empieza con un ejemplo'}</h2>
+            <p>{documents.length ? 'Puedes repasar tus PDF sin nota desde la biblioteca o probar las preguntas de ejemplo.' : 'Responde cinco preguntas sobre fundamentos de la nube o añade tu propio material.'}</p>
+            <div className="actions">
+              <Link className="button primary" href="/practice?demo=1">Probar ejemplo <Icon name="right" /></Link>
+              <Link className="text-button" href="/">Ir a la biblioteca</Link>
+            </div>
+          </section>
         )}
-      </section>
+      </div>
+    );
+  }
+
+  const document = id && !example ? await getDocument(id) : null;
+  const available = example ? exampleQuestions : document?.questions.map(studyQuestion).filter(canGrade) ?? [];
+  const order = practiceOrder(params.order);
+  const questions = example ? available : selectPractice(available, params.size, order);
+  const storageKey = example ? 'example-v1' : `practice-v1:${id}:${questions.length}:${order}`;
+
+  return (
+    <div className="reading">
+      <Link className="text-button back" href={document ? `/practice?documentId=${document.id}` : '/practice?setup=1'} prefetch={false}><Icon name="left" size={17} /> Sesiones</Link>
+      <div className="heading">
+        <div>
+          <span className="kicker">{example ? 'Práctica de ejemplo' : 'Modo práctica'}</span>
+          <h1>{example ? 'Fundamentos de la nube' : document?.title ?? 'Sesión no disponible'}</h1>
+        </div>
+      </div>
+      {questions.length ? (
+        <Study key={storageKey} documentId={example ? '' : id} pages={document?.pageCount ?? 0} questions={questions} storageKey={storageKey} practice />
+      ) : (
+        <p role="status">No hay preguntas con nota para esta sesión. <Link className="text-button" href="/">Volver a la biblioteca</Link></p>
+      )}
     </div>
   );
 }

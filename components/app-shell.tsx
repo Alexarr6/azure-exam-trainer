@@ -3,36 +3,24 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
-
-const navItems = [
-  { href: '/', label: 'Documents' },
-  { href: '/practice', label: 'Practice' },
-];
+import { Icon, Wordmark } from '@/components/ui';
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-
+  const practice = usePathname() === '/practice';
   return (
     <>
-      <header className="app-header">
-        <div className="app-header-inner">
-          <Link className="brand" href="/" aria-label="Azure Exam PDF Trainer home">
-            <span className="brand-mark">AZ</span>
-            <span>Azure Exam PDF Trainer</span>
-          </Link>
-          <nav className="top-nav" aria-label="Primary navigation">
-            {navItems.map((item) => {
-              const active = item.href === '/' ? pathname === '/' || pathname.startsWith('/documents') : pathname.startsWith(item.href);
-              return (
-                <Link key={item.href} href={item.href} className={active ? 'nav-link nav-link-active' : 'nav-link'} aria-current={active ? 'page' : undefined}>
-                  {item.label}
-                </Link>
-              );
-            })}
+      <a className="skip" href="#content">Saltar al contenido</a>
+      <header className="site-header">
+        <div className="wrap header-inner">
+          <Link href="/" aria-label="Azure Trainer, inicio"><Wordmark /></Link>
+          <nav aria-label="Principal">
+            <Link href="/" aria-current={!practice ? 'page' : undefined}><Icon name="book" /> Biblioteca</Link>
+            <Link href="/practice" prefetch={false} aria-current={practice ? 'page' : undefined}><Icon name="play" /> Practicar</Link>
           </nav>
+          <span className="local"><Icon name="lock" size={16} /> Entorno privado</span>
         </div>
       </header>
-      <main className="app-main">{children}</main>
+      <main id="content" className="wrap">{children}</main>
     </>
   );
 }

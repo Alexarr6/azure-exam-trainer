@@ -1,85 +1,42 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import {
-  Callout,
-  EmptyState,
-  PageHeader,
-  StatusBadge,
-  formatDate,
-  prettifyStatus,
-  questionStats,
-  statusVariant,
-} from '@/components/ui';
-import { QuestionReviewList } from '@/components/question-review';
+import { Icon } from '@/components/ui';
+import { Study } from '@/components/study';
 import { getDocument } from '@/lib/documents';
+import { studyQuestion, canGrade } from '@/lib/study';
 
-export default async function DocumentPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export const metadata = { title: 'Repaso' };
+
+export default async function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const document = await getDocument(id);
+  if (!document) notFound();
 
-  if (!document) {
-    notFound();
-  }
-
-  const stats = questionStats(document.questions);
-  const notes = document.notes?.split('\n').map((note) => note.trim()).filter(Boolean) ?? [];
-  const hasQuestions = document.questions.length > 0;
+  const questions = document.questions.map(studyQuestion);
+  const graded = questions.filter(canGrade).length;
+  const skipped = document.notes?.match(/Pages without readable text: (\d+)/)?.[1];
 
   return (
-    <div className="page-stack">
-      <Link className="back-link" href="/">← Documents</Link>
-
-      <PageHeader
-        eyebrow="Document review"
-        title={document.title}
-        description={document.fileName}
-        meta={(
-          <>
-            <StatusBadge label={`${document.questions.length} questions`} variant="info" />
-            <StatusBadge label={prettifyStatus(document.status)} variant={statusVariant(document.status)} />
-            {document.examCode ? <StatusBadge label={document.examCode} variant="info" /> : null}
-            <span>Updated {formatDate(document.updatedAt)}</span>
-          </>
-        )}
-        actions={hasQuestions ? <Link className="button button-primary" href={`/practice?documentId=${document.id}`}>Open practice hub</Link> : null}
-      />
-
-      {document.status === 'parse_failed' ? (
-        <Callout title="Parse failed" variant="error" role="alert">
-          <p>{document.notes ?? 'The document was saved, but questions could not be extracted.'}</p>
-        </Callout>
-      ) : null}
-
-      {notes.length > 0 && document.status !== 'parse_failed' ? (
-        <details className="parser-notes-disclosure">
-          <summary>Parser notes</summary>
-          <ul className="compact-list">
-            {notes.map((note) => <li key={note}>{note}</li>)}
-          </ul>
-        </details>
-      ) : null}
-
-      {hasQuestions ? (
-        <div className="document-summary-strip" aria-label="Compact parser summary">
-          {stats.reviewNeeded > 0 ? <StatusBadge label={`${stats.reviewNeeded} need review`} variant="warning" /> : null}
-          {document.lowConfidenceCount > 0 ? <StatusBadge label={`${document.lowConfidenceCount} low confidence`} variant="warning" /> : null}
-          {stats.missingAnswers > 0 ? <StatusBadge label={`${stats.missingAnswers} missing answer`} variant="error" /> : null}
-          {stats.missingReferences > 0 ? <StatusBadge label={`${stats.missingReferences} missing refs`} variant="warning" /> : null}
+    <div className="reading">
+      <Link href="/" className="text-button back"><Icon name="left" size={17} /> Biblioteca</Link>
+      <div className="heading">
+        <div>
+          <h1>{document.title}</h1>
+          <p>{questions.length} {questions.length === 1 ? 'pregunta' : 'preguntas'} · {graded} con nota · {questions.length - graded} para revisar</p>
         </div>
-      ) : null}
-
-      {!hasQuestions ? (
-        <EmptyState
-          title="No questions detected"
-          body="The parser completed without extracting questions. Review parser notes or reparse with a cleaner PDF."
-          action={<Link className="button button-secondary" href="/">Back to documents</Link>}
-        />
+        {!!graded && <Link className="button secondary" href={`/practice?documentId=${id}`}><Icon name="play" size={18} /> Practicar</Link>}
+      </div>
+      {document.conflicts > 0 && (
+        <p className="note"><Icon name="info" />
+          <span>{document.conflicts === 1 ? 'Una pregunta tiene' : `${document.conflicts} preguntas tienen`} soluciones distintas en otros PDF.
+            {' '}Usa el filtro «En conflicto» para revisarlas sin nota.</span>
+        </p>
+      )}
+      {skipped && <p className="note"><Icon name="info"/> {skipped === '1' ? 'No se pudo leer una página.' : `No se pudieron leer ${skipped} páginas.`} Prueba con un PDF más corto o más nítido.</p>}
+      {questions.length ? (
+        <Study key={id} documentId={id} pages={document.pageCount ?? 0} questions={questions} storageKey={`review-v1:${id}`} />
       ) : (
-        <QuestionReviewList questions={document.questions} />
+        <section className="sheet empty"><h2>Sin preguntas disponibles</h2><p>Prueba con un PDF que tenga preguntas numeradas.</p><Link className="button primary" href="/">Elegir PDF</Link></section>
       )}
     </div>
   );

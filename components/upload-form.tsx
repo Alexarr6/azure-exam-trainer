@@ -1,87 +1,98 @@
 'use client';
 
-import Link from 'next/link';
-import { useState } from 'react';
-import { Callout } from '@/components/ui';
-
-type UploadState =
-  | { kind: 'idle' }
-  | { kind: 'success'; documentId: string; title: string }
-  | { kind: 'error'; message: string };
+import { useRef, useState, type FormEvent, type DragEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { StudyArt } from '@/components/study-art';
+import { Icon } from '@/components/ui';
+import { fileProblem, MAX_PDF_MIB } from '@/lib/uploads';
 
 export function UploadForm() {
-  const [state, setState] = useState<UploadState>({ kind: 'idle' });
-  const [isPending, setIsPending] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const [file, setFile] = useState<File | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'reading' | 'opening'>('idle');
+  const [drag, setDrag] = useState(false);
+  const [issue, setIssue] = useState('');
+  const pending = phase !== 'idle';
 
-  async function handleSubmit(formData: FormData) {
-    setState({ kind: 'idle' });
-    setIsPending(true);
+  function select(files: FileList | null) {
+    if (pending || !files?.length) return;
+    const problem = files.length > 1 ? 'Selecciona solo un PDF cada vez.' : fileProblem(files[0]);
+    setFile(problem ? null : files[0]);
+    setIssue(problem ?? '');
+    if (picker.current) picker.current.value = '';
+  }
 
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    setDrag(false);
+    select(event.dataTransfer.files);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || !file) return;
+    const body = new FormData(event.currentTarget);
+    body.set('file', file);
+    setPhase('reading');
+    setIssue('');
     try {
-      const response = await fetch('/api/documents/upload', {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const error = await response.text();
-        setState({ kind: 'error', message: error || 'The upload or parse request failed.' });
+      const response = await fetch('/api/documents/upload', { method: 'POST', body });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.documentId) {
+        setIssue(result?.error || 'No se pudo importar. Comprueba el tamaño y vuelve a intentarlo.');
+        setPhase('idle');
         return;
       }
-
-      const payload = (await response.json()) as { documentId: string; title: string };
-      setState({ kind: 'success', documentId: payload.documentId, title: payload.title });
-    } catch (error) {
-      setState({ kind: 'error', message: error instanceof Error ? error.message : 'The upload or parse request failed.' });
-    } finally {
-      setIsPending(false);
+      setPhase('opening');
+      router.push(`/documents/${result.documentId}`);
+      router.refresh();
+    } catch {
+      setPhase('idle');
+      setIssue('Se perdió la conexión. Comprueba la red y vuelve a intentarlo.');
     }
   }
 
   return (
-    <form className="card ingest-panel" action={handleSubmit}>
-      <div className="card-heading-row">
-        <div>
-          <p className="eyebrow">Upload → Parse → Review → Practice</p>
-          <h2>Parse a PDF</h2>
-          <p className="muted">Only local user-provided PDFs. Long documents can take a moment.</p>
-        </div>
+    <form className={`import-panel${drag ? ' dragging' : ''}`}
+      onDragOver={event => {event.preventDefault(); if (!pending) setDrag(true);}}
+      onDragLeave={event => {if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrag(false);}}
+      onDrop={drop} onSubmit={submit} aria-labelledby="import-title">
+      <div className="import-copy">
+        <h1 id="import-title">{drag ? 'Suelta el PDF aquí' : file ? (pending ? 'Preparando el test' : 'Tu PDF está listo') : 'Del PDF al test'}</h1>
+        <input aria-label="Seleccionar un archivo PDF" ref={picker} type="file" accept=".pdf,application/pdf" hidden onChange={event => select(event.target.files)} />
+        {file ? (
+          <>
+            <p className="filename"><Icon name="file" size={19} /><span title={file.name}>{file.name}</span> {(file.size / 1048576).toLocaleString('es', { maximumFractionDigits: 2 })} MB</p>
+            {pending ? (
+              <div role="status" className="progress-text"><span className="spinner" />
+                {phase === 'opening' ? 'Abriendo las preguntas…' : 'Leyendo el documento y separando las preguntas…'}
+              </div>
+            ) : (
+              <>
+                <label className="file-title" key={file.name}>
+                  Nombre <span>(opcional)</span>
+                  <input name="examCode" maxLength={50} placeholder={file.name.replace(/\.pdf$/i, '')} autoComplete="off" />
+                </label>
+                <div className="actions">
+                  <button className="button light" type="submit">Extraer preguntas <Icon name="right" /></button>
+                  <button className="button cancel" type="button" onClick={() => {setFile(null);setIssue('');}}>Cancelar</button>
+                </div>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <p>Arrastra aquí tu PDF de estudio para convertir sus preguntas en una sesión de práctica.</p>
+            <div className="actions">
+              <button type="button" className="button light" onClick={() => picker.current?.click()}><Icon name="upload" /> Elegir PDF</button>
+              <span className="limit">Hasta {MAX_PDF_MIB} MB</span>
+            </div>
+          </>
+        )}
+        {issue && <div role="alert" className="upload-error"><Icon name="info" size={18}/>{issue}</div>}
       </div>
-
-      <div className="form-grid">
-        <label className="field">
-          <span>Exam code</span>
-          <input name="examCode" placeholder="AZ-104" autoComplete="off" />
-          <small>Optional, e.g. AZ-104</small>
-        </label>
-        <label className="field">
-          <span>PDF file</span>
-          <input name="file" type="file" accept="application/pdf" required />
-          <small>Upload a PDF study guide or exam export.</small>
-        </label>
-      </div>
-
-      <div className="action-row">
-        <button className="button button-primary" type="submit" disabled={isPending}>
-          {isPending ? 'Parsing…' : 'Parse PDF'}
-        </button>
-        {isPending ? <p className="muted">Uploading and parsing. This can take a moment for long PDFs.</p> : null}
-      </div>
-
-      {state.kind === 'success' ? (
-        <Callout
-          title={`Parsed “${state.title}”.`}
-          variant="success"
-          actions={<Link className="button button-secondary" href={`/documents/${state.documentId}`}>Review questions</Link>}
-        />
-      ) : null}
-
-      {state.kind === 'error' ? (
-        <Callout title="Parse failed" variant="error" role="alert">
-          <p>The upload or parse request failed.</p>
-          <pre>{state.message}</pre>
-        </Callout>
-      ) : null}
+      <StudyArt />
     </form>
   );
 }

@@ -12,7 +12,7 @@ Show the document name, progress and an entry point for practice. Let the learne
 
 ## Practice · /practice
 
-Select a document on the server and use a focused local quiz for eligible questions. Score exact sets of labels. Keep visual or ambiguous exercises in review. Offer a result with a retry path. A missing or unsuitable document has a route back to its review or library.
+Select a document on the server and use a focused local quiz for eligible questions. Offer a new shuffled selection or the source order. Restore the last attempted session on the same browser. Score exact sets of labels. When the same prompt and choices have different keys across documents, expose a conflict filter and keep every affected question out of practice. Keep visual or ambiguous exercises in review. Offer a result with a retry path. A missing or unsuitable document has a route back to its review or library.
 
 ## Interaction
 
