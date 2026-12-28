@@ -1,16 +1,17 @@
 import { UploadForm } from '@/components/upload-form';
+import { Banks } from '@/components/banks';
 import { Library } from '@/components/library';
-import { listDocuments } from '@/lib/documents';
+import { librarySummary } from '@/lib/catalog';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const documents = await listDocuments();
-
+  const { documents, banks } = await librarySummary();
   return (
-    <>
-      <UploadForm />
+    <div className={documents.length ? 'populated' : undefined}>
+      <UploadForm groups={banks.map(bank => bank.name)} />
+      <Banks banks={banks} />
       <Library documents={documents} />
-    </>
+    </div>
   );
 }

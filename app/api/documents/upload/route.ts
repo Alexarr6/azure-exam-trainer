@@ -1,6 +1,6 @@
 import { unlink } from 'node:fs/promises';
 import { NextResponse } from 'next/server';
-import { countDisputes, persistParsedDocument } from '@/lib/documents';
+import { getDocument, persistParsedDocument } from '@/lib/documents';
 import { sha256 } from '@/lib/hash';
 import { runParser } from '@/lib/parser';
 import { prisma } from '@/lib/prisma';
@@ -19,7 +19,7 @@ async function result(document: { id: string; title: string; detectedCount: numb
     title: document.title,
     warnings,
     questionCount: document.detectedCount,
-    lowConfidenceCount: document.lowConfidenceCount + await countDisputes(document.id),
+    lowConfidenceCount: (await getDocument(document.id))?.lowConfidenceCount ?? document.lowConfidenceCount,
   });
 }
 
@@ -44,7 +44,9 @@ export async function POST(request: Request) {
     const error = fileProblem(file);
     if (error) return problem(error);
     const examCode = String(body.get('examCode') ?? '').trim() || null;
-    if (examCode && examCode.length > 50) return problem('El nombre admite hasta 50 caracteres.');
+    const title = String(body.get('title') ?? examCode ?? '').trim();
+    if (title.length > 50 || (examCode && examCode.length > 50)) return problem('El grupo y el nombre admiten hasta 50 caracteres.');
+    if (/[\u0000-\u001f]/.test(title + (examCode ?? ''))) return problem('Revisa el nombre y el grupo.');
     const bytes = Buffer.from(await file.arrayBuffer());
     if (!validSignature(bytes)) return problem('El contenido del archivo no parece un PDF.');
     const hash = sha256(bytes);
@@ -65,7 +67,7 @@ export async function POST(request: Request) {
       return problem('No encontramos preguntas. Prueba con enunciados numerados y opciones legibles o con un escaneo más claro.', 422);
     }
     const document = await persistParsedDocument({
-      title: examCode || file.name.replace(/\.pdf$/i, '').slice(0, 180) || 'Documento',
+      title: title || file.name.replace(/\.pdf$/i, '').slice(0, 180) || 'Documento',
       examCode,
       fileName: file.name.slice(0, 240),
       filePath,

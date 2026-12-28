@@ -1,6 +1,6 @@
 'use client';
 
-import { useSyncExternalStore, useRef, useState } from 'react';
+import { useMemo, useSyncExternalStore, useRef, useState } from 'react';
 import Link from 'next/link';
 import { QuestionReview } from '@/components/question-review';
 import { Icon } from '@/components/ui';
@@ -18,6 +18,8 @@ type Props = {
   pages: number;
   practice?: boolean;
   storageKey: string;
+  initialOrdinal?: number;
+  initialFilter?: Filter;
 };
 
 function subscribe() { return () => {}; }
@@ -27,7 +29,7 @@ export function Study(props: Props) {
   return hydrated ? <Session {...props} /> : <p role="status" className="loading">Cargando la sesión…</p>;
 }
 
-function Session({ questions, documentId, pages, practice = false, storageKey }: Props) {
+function Session({ questions, documentId, pages, practice = false, storageKey, initialOrdinal, initialFilter }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [initial] = useState(() => {
     try {
@@ -36,9 +38,13 @@ function Session({ questions, documentId, pages, practice = false, storageKey }:
       return { attempts: {} as Attempts, index: 0, local: false };
     }
   });
-  const [attempts, setAttempts] = useState<Attempts>(initial.attempts);
-  const [index, setIndex] = useState(initial.index);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [stored, setAttempts] = useState<Attempts>(initial.attempts);
+  const attempts = useMemo(() => readProgress(questions, saveProgress(stored, '')).attempts, [questions, stored]);
+  const active = questions.findIndex(q => q.sourceOrdinal === initialOrdinal);
+  const review = initialFilter ? questions.findIndex(q => matchesFilter(q, undefined, initialFilter)) : -1;
+  const [position, setIndex] = useState(active >= 0 ? active : review >= 0 ? review : initial.index);
+  const index = Math.min(position, questions.length - 1);
+  const [chosenFilter, setFilter] = useState<Filter>(review >= 0 && initialFilter ? initialFilter : 'all');
   const [local, setLocal] = useState(initial.local);
   const [finished, setFinished] = useState(false);
   const [jump, setJump] = useState(false);
@@ -54,6 +60,7 @@ function Session({ questions, documentId, pages, practice = false, storageKey }:
 
   const indexes = questions.map((_, i) => i);
   const matching = (mode: Filter) => indexes.filter(i => matchesFilter(questions[i], attempts[questions[i].id], mode));
+  const filter = (chosenFilter === 'conflict' || chosenFilter === 'review') && !matching(chosenFilter).length ? 'all' : chosenFilter;
   const visible = matching(filter);
   const previous = visible.filter(i => i < index).at(-1);
   const next = visible.find(i => i > index);
@@ -129,7 +136,8 @@ function Session({ questions, documentId, pages, practice = false, storageKey }:
         {!visible.length && <p>Has terminado esta selección.</p>}
       </div>}
       <div className="sheet question-sheet">
-        <QuestionReview key={current.id} question={current} answer={checked} documentId={documentId} pages={pages}
+        <QuestionReview key={current.id + current.version} question={current} answer={checked}
+          documentId={current.documentId ?? documentId} pages={current.pageCount ?? pages} practice={practice}
           onCheck={answer => {
             const updated = { ...attempts, [current.id]: answer };
             setAttempts(updated);

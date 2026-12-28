@@ -11,7 +11,7 @@ const date = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', 
 
 export function Library({ documents }: { documents: Documents }) {
   const [search, setSearch] = useState('');
-  const filtered = documents.filter(doc => `${doc.title} ${doc.fileName}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const filtered = documents.filter(doc => `${doc.title} ${doc.fileName} ${doc.group}`.toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
     <section className="library" aria-labelledby="library-title">
@@ -25,18 +25,19 @@ export function Library({ documents }: { documents: Documents }) {
       </div>
       <ul className="sheet document-list">
         {filtered.map(doc => {
-          const ready = doc.detectedCount - doc.lowConfidenceCount;
+          const ready = doc.uniqueCount;
           const review = `/documents/${doc.id}`;
           return (
             <li className="document-row" key={doc.id}>
               <span className="doc-icon"><Icon name="file" size={26} /></span>
               <div className="doc-copy">
                 <h3><Link href={review} prefetch={false}>{doc.title}</Link></h3>
-                <p>{doc.detectedCount} {doc.detectedCount === 1 ? 'pregunta' : 'preguntas'} · {doc.pageCount ?? 0} {doc.pageCount === 1 ? 'pág.' : 'págs.'} · {date.format(doc.createdAt)}</p>
+                <p>{doc.group && <>{doc.group} · </>}{doc.detectedCount} {doc.detectedCount === 1 ? 'registro' : 'registros'} · {doc.pageCount ?? 0} {doc.pageCount === 1 ? 'pág.' : 'págs.'} · {date.format(doc.createdAt)}</p>
               </div>
               <div className="readiness">
-                {ready > 0 ? <span className="tag good">{ready} con nota</span> : <span className="tag warm">Sin nota</span>}
-                {doc.lowConfidenceCount > 0 && <span>{doc.lowConfidenceCount} para revisar</span>}
+                {ready > 0 ? <span className="tag good">{ready} {ready === 1 ? 'única' : 'únicas'} con nota</span> : <span className="tag warm">Sin nota</span>}
+                {doc.lowConfidenceCount > 0 && <Link href={review + '?filter=review'} prefetch={false}>{doc.lowConfidenceCount} para revisar</Link>}
+                {doc.conflicts > 0 && <Link href={review + '?filter=conflict'} prefetch={false}>{doc.conflicts} en conflicto</Link>}
               </div>
               <div className="actions">
                 <Link className="button secondary" href={review} prefetch={false}>Repasar</Link>

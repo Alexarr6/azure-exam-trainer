@@ -6,20 +6,24 @@ import { StudyArt } from '@/components/study-art';
 import { Icon } from '@/components/ui';
 import { fileProblem, MAX_PDF_MIB } from '@/lib/uploads';
 
-export function UploadForm() {
+type Item = { file: File; id?: string; issue?: string; count?: number };
+
+export function UploadForm({ groups }: { groups: string[] }) {
   const picker = useRef<HTMLInputElement>(null);
   const router = useRouter();
-  const [file, setFile] = useState<File | null>(null);
-  const [phase, setPhase] = useState<'idle' | 'reading' | 'opening'>('idle');
+  const [queue, setQueue] = useState<Item[]>([]);
+  const [step, setStep] = useState<number | null>(null);
   const [drag, setDrag] = useState(false);
-  const [issue, setIssue] = useState('');
-  const pending = phase !== 'idle';
+  const [notice, setNotice] = useState('');
+  const pending = step !== null;
+  const multiple = queue.length > 1;
+  const remaining = queue.filter(x => !x.id && !fileProblem(x.file)).length;
 
   function select(files: FileList | null) {
     if (pending || !files?.length) return;
-    const problem = files.length > 1 ? 'Selecciona solo un PDF cada vez.' : fileProblem(files[0]);
-    setFile(problem ? null : files[0]);
-    setIssue(problem ?? '');
+    const items = Array.from(files, file => ({ file, issue: fileProblem(file) ?? undefined }));
+    setQueue(items);
+    setNotice('');
     if (picker.current) picker.current.value = '';
   }
 
@@ -31,66 +35,85 @@ export function UploadForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !file) return;
-    const body = new FormData(event.currentTarget);
-    body.set('file', file);
-    setPhase('reading');
-    setIssue('');
-    try {
-      const response = await fetch('/api/documents/upload', { method: 'POST', body });
-      const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.documentId) {
-        setIssue(result?.error || 'No se pudo importar. Comprueba el tamaño y vuelve a intentarlo.');
-        setPhase('idle');
-        return;
+    if (pending || !remaining) return;
+    const fields = new FormData(event.currentTarget);
+    const result = [...queue];
+    setNotice('');
+    for (let i=0; i<result.length; i++) {
+      const item = result[i];
+      if (item.id || fileProblem(item.file)) continue;
+      setStep(i);
+      const body = new FormData();
+      body.set('title', fields.get('title') ?? '');
+      body.set('examCode', fields.get('examCode') ?? '');
+      body.set('file', item.file);
+      try {
+        const response = await fetch('/api/documents/upload', { method: 'POST', body });
+        const data = await response.json().catch(() => null);
+        result[i] = response.ok && data?.documentId ?
+          { file: item.file, id: data.documentId, count: data.questionCount } :
+          { file: item.file, issue: data?.error || 'No se pudo importar el archivo.' };
+      } catch {
+        result[i] = { file: item.file, issue: 'Se perdió la conexión con el servidor.' };
       }
-      setPhase('opening');
-      router.push(`/documents/${result.documentId}`);
-      router.refresh();
-    } catch {
-      setPhase('idle');
-      setIssue('Se perdió la conexión. Comprueba la red y vuelve a intentarlo.');
+      setQueue([...result]);
     }
+    const done = result.filter(x => x.id).length;
+    setStep(null);
+    if (!multiple && done) {
+      router.push('/documents/' + result[0].id);
+    } else {
+      setNotice(done + ' de ' + result.length + ' PDF disponibles. Los que ya estaban en la biblioteca se conservan.');
+    }
+    router.refresh();
   }
 
   return (
-    <form className={`import-panel${drag ? ' dragging' : ''}`}
+    <form className={'import-panel' + (drag ? ' dragging' : '') + (queue.length ? ' selected' : '')}
       onDragOver={event => {event.preventDefault(); if (!pending) setDrag(true);}}
-      onDragLeave={event => {if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrag(false);}}
+      onDragLeave={event => {if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDrag(false);}}
       onDrop={drop} onSubmit={submit} aria-labelledby="import-title">
       <div className="import-copy">
-        <h1 id="import-title">{drag ? 'Suelta el PDF aquí' : file ? (pending ? 'Preparando el test' : 'Tu PDF está listo') : 'Del PDF al test'}</h1>
-        <input aria-label="Seleccionar un archivo PDF" ref={picker} type="file" accept=".pdf,application/pdf" hidden onChange={event => select(event.target.files)} />
-        {file ? (
+        <h1 id="import-title">{drag ? 'Suelta tus PDF aquí' : !queue.length ? 'Del PDF al test' :
+          pending ? 'Extrayendo preguntas' : multiple ? queue.length + ' documentos' : 'Tu documento'}</h1>
+        <input aria-label="Seleccionar archivos PDF" ref={picker} type="file" multiple accept=".pdf,application/pdf" hidden onChange={event => select(event.target.files)} />
+        {queue.length > 0 ? (
           <>
-            <p className="filename"><Icon name="file" size={19} /><span title={file.name}>{file.name}</span> {(file.size / 1048576).toLocaleString('es', { maximumFractionDigits: 2 })} MB</p>
-            {pending ? (
-              <div role="status" className="progress-text"><span className="spinner" />
-                {phase === 'opening' ? 'Abriendo las preguntas…' : 'Leyendo el documento y separando las preguntas…'}
-              </div>
-            ) : (
-              <>
-                <label className="file-title" key={file.name}>
-                  Nombre <span>(opcional)</span>
-                  <input name="examCode" maxLength={50} placeholder={file.name.replace(/\.pdf$/i, '')} autoComplete="off" />
-                </label>
-                <div className="actions">
-                  <button className="button light" type="submit">Extraer preguntas <Icon name="right" /></button>
-                  <button className="button cancel" type="button" onClick={() => {setFile(null);setIssue('');}}>Cancelar</button>
-                </div>
-              </>
-            )}
+            <ul className="upload-queue">
+              {queue.map(({file,id,issue,count}, i) => <li key={i}>
+                <span>{file.name} · {(file.size / 1048576).toLocaleString('es', { maximumFractionDigits: 2 })} MB</span>
+                {step === i ? <b>Leyendo…</b> : issue ? <b role="alert">{issue}</b> :
+                  id ? <b>{count} registros</b> : multiple ? <b>En espera</b> : null}
+              </li>)}
+            </ul>
+            {remaining > 0 && <div className="import-fields">
+              {!multiple && <label className="file-title" key={queue[0].file.name}>
+                Nombre <span>(opcional)</span>
+                <input name="title" readOnly={pending} maxLength={50} placeholder={queue[0].file.name.replace(/\.pdf$/i, '')} autoComplete="off" />
+              </label>}
+              <label className="file-title">Certificación o grupo <span>(opcional)</span>
+                <input name="examCode" list="known-groups" readOnly={pending} maxLength={50}
+                  placeholder="Ej. AZ-104" autoComplete="off" />
+                <datalist id="known-groups">{groups.filter(Boolean).map(name=><option key={name}>{name}</option>)}</datalist>
+              </label>
+            </div>}
+            {pending ? <div role="status" className="progress-text"><span className="spinner" />
+              {(step ?? 0) + 1} de {queue.length} · Deja abierta esta pestaña hasta que termine.
+            </div> : <div className="actions">
+              {remaining > 0 && <button className="button light" type="submit">{notice ? 'Reintentar pendientes' : 'Extraer preguntas'} <Icon name="right" /></button>}
+              <button className="button cancel" type="button" onClick={() => {setQueue([]);setNotice('');}}>{notice || !remaining ? 'Cerrar' : 'Cancelar'}</button>
+            </div>}
+            {notice && <p role="status">{notice}</p>}
           </>
         ) : (
           <>
-            <p>Arrastra aquí tu PDF de estudio para convertir sus preguntas en una sesión de práctica.</p>
+            <p>Arrastra uno o varios PDF para crear tu banco de preguntas y practicar sin repeticiones.</p>
             <div className="actions">
               <button type="button" className="button light" onClick={() => picker.current?.click()}><Icon name="upload" /> Elegir PDF</button>
-              <span className="limit">Hasta {MAX_PDF_MIB} MB</span>
+              <span className="limit">Hasta {MAX_PDF_MIB} MB por PDF</span>
             </div>
           </>
         )}
-        {issue && <div role="alert" className="upload-error"><Icon name="info" size={18}/>{issue}</div>}
       </div>
       <StudyArt />
     </form>

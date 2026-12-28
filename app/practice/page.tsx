@@ -5,8 +5,8 @@ import { Resume } from '@/components/resume';
 import { practiceOrder, selectPractice } from '@/lib/practice';
 import { Icon } from '@/components/ui';
 import { Study } from '@/components/study';
-import { getDocument, listDocuments } from '@/lib/documents';
-import { canGrade, studyQuestion } from '@/lib/study';
+import { catalog, librarySummary } from '@/lib/catalog';
+import { uniqueQuestions } from '@/lib/bank';
 import { exampleQuestions } from '@/lib/example';
 
 export const metadata = { title: 'Práctica' };
@@ -20,22 +20,29 @@ export default async function PracticePage({ searchParams }: { searchParams: Pro
   const session = example || params.start === '1';
 
   if (!session) {
-    const documents = await listDocuments();
-    const available = documents.filter(doc => doc.detectedCount > doc.lowConfidenceCount);
+    const { documents, banks } = await librarySummary();
+    const groups = banks.filter(bank => bank.uniqueCount > 0);
+    const files = documents.filter(doc => doc.uniqueCount > 0);
+    const available = [...groups, ...files];
     const selected = available.find(doc => doc.id === id) || available[0];
     const seed = randomUUID();
     return (
       <div className="narrow">
         <span className="kicker">Modo práctica</span>
         <h1>Prepara una sesión</h1>
-        <p>Practica con las preguntas que tienen una solución identificable. Las demás siguen en el repaso del documento.</p>
+        <p>Elige un banco para combinar varios PDF o practica con uno solo. Cada pregunta con nota aparece una vez.</p>
         {selected ? (
           <Form className="sheet setup" action="/practice" prefetch={false}>
             <input type="hidden" name="start" value="1" />
             <Resume ids={available.map(doc => doc.id)} />
-            <label>Documento
+            <label>Banco o documento
               <select name="documentId" defaultValue={selected.id}>
-                {available.map(doc => <option key={doc.id} value={doc.id}>{doc.title} · {doc.detectedCount - doc.lowConfidenceCount} con nota</option>)}
+                <optgroup label="Bancos">
+                  {groups.map(bank => <option key={bank.id} value={bank.id}>{bank.title} · {bank.uniqueCount} con nota</option>)}
+                </optgroup>
+                <optgroup label="Documentos">
+                  {files.map(doc => <option key={doc.id} value={doc.id}>{doc.title} · {doc.uniqueCount} con nota</option>)}
+                </optgroup>
               </select>
             </label>
             <label>Preguntas por sesión
@@ -47,7 +54,7 @@ export default async function PracticePage({ searchParams }: { searchParams: Pro
             <label>Orden de las preguntas
               <select name="order" defaultValue={seed}>
                 <option value={seed}>Al azar</option>
-                <option value="source">Orden del PDF</option>
+                <option value="source">Orden de origen</option>
               </select>
             </label>
             <button type="submit" className="button primary">Empezar <Icon name="right" /></button>
@@ -66,19 +73,21 @@ export default async function PracticePage({ searchParams }: { searchParams: Pro
     );
   }
 
-  const document = id && !example ? await getDocument(id) : null;
-  const available = example ? exampleQuestions : document?.questions.map(studyQuestion).filter(canGrade) ?? [];
+  const data = id && !example ? await catalog() : null;
+  const bank = data?.banks.find(group => group.id === id);
+  const document = data?.document(id);
+  const available = example ? exampleQuestions : bank?.playable ?? uniqueQuestions(document?.questions ?? []);
   const order = practiceOrder(params.order);
   const questions = example ? available : selectPractice(available, params.size, order);
   const storageKey = example ? 'example-v1' : `practice-v1:${id}:${questions.length}:${order}`;
 
   return (
     <div className="reading">
-      <Link className="text-button back" href={document ? `/practice?documentId=${document.id}` : '/practice?setup=1'} prefetch={false}><Icon name="left" size={17} /> Sesiones</Link>
+      <Link className="text-button back" href={id && !example ? `/practice?documentId=${encodeURIComponent(id)}` : '/practice?setup=1'} prefetch={false}><Icon name="left" size={17} /> Sesiones</Link>
       <div className="heading">
         <div>
           <span className="kicker">{example ? 'Práctica de ejemplo' : 'Modo práctica'}</span>
-          <h1>{example ? 'Fundamentos de la nube' : document?.title ?? 'Sesión no disponible'}</h1>
+          <h1>{example ? 'Fundamentos de la nube' : bank?.title ?? document?.title ?? 'Sesión no disponible'}</h1>
         </div>
       </div>
       {questions.length ? (

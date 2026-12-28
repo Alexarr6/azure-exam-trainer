@@ -1,10 +1,9 @@
 'use server';
 
-import path from 'node:path';
-import { realpath } from 'node:fs/promises';
+import { sourceWindows } from '@/lib/review';
 import { renderPage } from '@/lib/parser';
 import { prisma } from '@/lib/prisma';
-import { uploadDir } from '@/lib/storage';
+import { localSource } from '@/lib/storage';
 
 export async function sourcePage(id: string, page: number) {
   if (typeof id !== 'string' || id.length > 60 || !Number.isInteger(page) || page < 1) return null;
@@ -14,9 +13,29 @@ export async function sourcePage(id: string, page: number) {
       select: { filePath: true, pageCount: true },
     });
     if (!document || page > (document.pageCount ?? 0)) return null;
-    const file = await realpath(document.filePath);
-    if (path.dirname(file) !== await realpath(uploadDir) || !file.toLowerCase().endsWith('.pdf')) return null;
+    const file = await localSource(document.filePath);
     return await renderPage(file, page);
+  } catch {
+    return null;
+  }
+}
+
+export async function questionExcerpts(questionId: string) {
+  if (typeof questionId !== 'string' || questionId.length > 60) return null;
+  try {
+    const row = await prisma.question.findUnique({
+      where: { id: questionId },
+      select: { confidenceReasons: true, document: { select: { filePath: true, pageCount: true } } },
+    });
+    if (!row) return null;
+    const windows = sourceWindows(row.confidenceReasons);
+    if (!windows.length || windows.some(w => w.page > (row.document.pageCount ?? 0))) return null;
+    const file = await localSource(row.document.filePath);
+    const images = [];
+    for (const window of windows) {
+      images.push({ page: window.page, url: await renderPage(file, window.page, window) });
+    }
+    return images;
   } catch {
     return null;
   }

@@ -401,3 +401,66 @@ describe('cross-document review', () => {
     expect(original.needsReview).toBe(false);
   });
 });
+
+describe('private review', () => {
+  it('keeps extracted fields and exhibit coordinates intact across edits, stale saves and undo', async () => {
+    const { recordCorrection } = await import('@/lib/corrections');
+    const { getDocument } = await import('@/lib/documents');
+    const doc = await persistParsedDocument({
+      title: 'Rocks', examCode: 'GEO', fileName: 'rocks.pdf', filePath: 'rocks.pdf', sha256: 'geology',
+      payload: payload([question({
+        questionText: 'How does the grain size change?',
+        options: [], needsReview: true, finalAnswer: null,
+        regions: [{ page: 1, top: 50, bottom: 150 }],
+        confidenceReasons: [{ code:'options-missing', message:'Missing options', severity:'error' }],
+      })]),
+    });
+    const read = async () => (await getDocument(doc.id))!.questions[0];
+    const raw = await read();
+    expect(raw.excerptCount).toBe(1);
+    expect(raw.needsReview).toBe(true);
+    const draft = {
+      kind: 'table', prompt: 'Choose the grain size in each sample.',
+      rows: ['Top', 'Bottom'], options: ['Large', 'Small'], keys: ['B','B'], url: '', evidence: '',
+    };
+    expect(await recordCorrection(raw.id, raw.version!, {...draft, keys: ['C']})).toBe(false);
+    expect(await recordCorrection(raw.id, raw.version!, draft)).toBe(true);
+    expect(await recordCorrection(raw.id, raw.version!, null)).toBe(false);
+    const edited = await read();
+    expect(edited.needsReview).toBe(false);
+    expect(edited.excerptCount).toBe(1);
+    expect(edited.finalAnswer).toBe('B,B');
+    expect(edited.questionText).toBe(draft.prompt);
+    expect((await prisma.question.findUniqueOrThrow({ where:{id:raw.id} })).questionText).toBe(raw.questionText);
+    expect(await recordCorrection(raw.id, edited.version!, null)).toBe(true);
+    const restored = await read();
+    expect(restored).toEqual({ ...raw, version:restored.version });
+  });
+
+  it('scopes conflicts to the group and requires evidence to adjudicate one at the server', async () => {
+    const { recordCorrection } = await import('@/lib/corrections');
+    const { catalog } = await import('@/lib/catalog');
+    const prompt = 'Which planet is marked by the ring?';
+    const create = (title: string, examCode: string, key: string) => persistParsedDocument({
+      title, examCode, fileName: title+'.pdf', filePath: title+'.pdf', sha256: title,
+      payload: payload([question({questionText: prompt, finalAnswer:key, options:['Saturn','Mars'].map((text,index) =>
+        ({ text, label: 'AB'[index], displayOrder: index+1, isCorrect:key==='AB'[index] }))})]),
+    });
+    const one = await create('Planet1','Astro', 'A');
+    const two = await create('Planet2',' astro ', 'B');
+    const three = await create('Planet3','Biology','A');
+    const first = await catalog();
+    expect(first.document(one.id)?.conflicts).toBe(1);
+    expect(first.document(two.id)?.uniqueCount).toBe(0);
+    expect(first.document(three.id)?.uniqueCount).toBe(1);
+    const q = first.document(one.id)!.questions[0];
+    const draft = { kind:'choice', prompt, options:['Saturn','Mars'], keys:['B'], rows:[], evidence:'', url:'' };
+    expect(await recordCorrection(q.id,q.version!,draft)).toBe(false);
+    expect(await recordCorrection(q.id,q.version!,{...draft, evidence:'The chart labels Mars with a ring.',
+      url:'https://learn.microsoft.com/en-us/training/modules/' })).toBe(true);
+    const edited = await catalog();
+    expect(edited.document(one.id)?.conflicts).toBe(0);
+    expect(edited.banks.find(b=>b.name==='ASTRO')?.playable).toHaveLength(1);
+    expect(edited.banks.find(b=>b.name==='ASTRO')?.playable[0].finalAnswer).toBe('B');
+  });
+});

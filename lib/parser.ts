@@ -5,10 +5,11 @@ import { parseDocumentPayloadSchema, type ParseDocumentPayload } from '@/lib/con
 
 const execute = promisify(execFile);
 
-async function invoke(filePath: string, page?: number) {
+async function invoke(filePath: string, page?: number, crop?: { top: number; bottom: number }) {
   const python = process.env.PARSER_PYTHON || 'parser/.venv/bin/python';
   const argv = ['-B', '-s', 'parser/study.py', path.resolve(filePath)];
   if (page) argv.push(String(page));
+  if (crop) argv.push(String(crop.top), String(crop.bottom));
   const { stdout } = await execute(python, argv, {
     cwd: process.cwd(),
     encoding: 'buffer',
@@ -31,7 +32,7 @@ export async function runParser(filePath: string): Promise<ParseDocumentPayload>
   return parseDocumentPayloadSchema.parse(JSON.parse(output.toString('utf8')));
 }
 
-export async function renderPage(filePath: string, page: number) {
-  const jpeg = await invoke(filePath, page);
+export async function renderPage(filePath: string, page: number, crop?: { top: number; bottom: number }) {
+  const jpeg = await invoke(filePath, page, crop);
   return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
 }

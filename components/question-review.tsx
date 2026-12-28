@@ -3,6 +3,10 @@
 import { useState } from 'react';
 import { FormattedExamText, LinkifiedText } from '@/components/exam-text';
 import { Icon } from '@/components/ui';
+import Link from 'next/link';
+import { Placements } from '@/components/placements';
+import { RevisionEditor } from '@/components/revision-editor';
+import { Excerpts } from '@/components/excerpts';
 import { SourceViewer } from '@/components/source-viewer';
 import { canGrade, evaluate, reviewMessage, type Answer, type StudyQuestion } from '@/lib/study';
 
@@ -11,10 +15,12 @@ type Props = {
   answer?: Answer;
   documentId: string;
   pages: number;
+  practice?: boolean;
   onCheck: (answer: Answer) => void;
 };
 
-export function QuestionReview({ question, answer, documentId, pages, onCheck }: Props) {
+export function QuestionReview({ question, answer, documentId, pages, practice, onCheck }: Props) {
+  const [loaded, setLoaded] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const selected = answer?.selected ?? picked;
   const graded = canGrade(question);
@@ -22,6 +28,9 @@ export function QuestionReview({ question, answer, documentId, pages, onCheck }:
   const feedback = answer?.outcome;
   const reveal = !!answer;
   const source = question.sourcePage;
+  const complex = question.revision && question.revision.kind !== 'choice';
+  const complete = complex ? question.revision!.rows.every((_, i) => selected[i]) : !!selected.length;
+  const wait = !!question.requiredExcerpt && !loaded;
   const validOptions = question.options.length > 1;
 
   function choose(id: string) {
@@ -36,10 +45,16 @@ export function QuestionReview({ question, answer, documentId, pages, onCheck }:
         <span className="kicker">Pregunta {question.sourceOrdinal}</span>
         {source && pages > 0 && <SourceViewer id={documentId} page={source} total={pages} />}
       </div>
+      {question.documentTitle && practice && <p className="origin">{question.documentTitle}</p>}
       <div className="stem" id="stem"><FormattedExamText text={question.questionText} /></div>
+      {!!question.excerptCount && <Excerpts id={question.id} total={question.excerptCount} onReady={setLoaded} />}
       {!graded && <p className="note"><Icon name="info" size={18}/><span><strong>Sin nota.</strong> {reviewMessage(question)}</span></p>}
-      {validOptions && (
-        <fieldset className="options" aria-describedby="stem" disabled={reveal}>
+      {question.conflicts?.length && !practice ? <div className="related">
+        {question.conflicts.map((item, index) => <Link key={index} prefetch={false} className="text-button"
+          href={'/documents/' + item.id + '?item=' + item.ordinal}>Contrastar con {item.title} · pág. {item.page}</Link>)}
+      </div> : null}
+      {complex ? <Placements question={question} selected={selected} reveal={reveal} onSelect={setPicked} /> : validOptions && (
+        <fieldset className="options" aria-describedby="stem" disabled={reveal || wait}>
           <legend>{multiple ? 'Selecciona todas las opciones correctas' : 'Elige una opción'}</legend>
           {question.options.map(option => {
             const checked = selected.includes(option.id);
@@ -64,7 +79,9 @@ export function QuestionReview({ question, answer, documentId, pages, onCheck }:
             <strong><Icon name={feedback === 'right' ? 'check' : feedback === 'wrong' ? 'close' : 'book'} size={19}/>
               {feedback === 'right' ? 'Respuesta correcta' : feedback === 'wrong' ? 'Respuesta incorrecta' : 'Repasada sin nota'}
             </strong>
-            {question.finalAnswer && <p>{source ? 'Solución del PDF' : 'Solución del ejemplo'} · <b>{question.finalAnswer}</b></p>}
+            {question.finalAnswer && <p>{question.revision ? 'Tu corrección' : question.linked ? 'Solución vinculada' : source ? 'Solución del PDF' : 'Solución del ejemplo'} · <b>{question.finalAnswer}</b></p>}
+            {question.linked && <p>Coincide con {question.linked.title} · pág. {question.linked.page}</p>}
+            {question.revision?.url && <p>Revisada por ti con una referencia de Microsoft Learn.</p>}
             {!question.finalAnswer && !question.explanation && <p>No se pudo identificar una solución. Puedes contrastarla con el original.</p>}
           </div>
         )}
@@ -78,11 +95,12 @@ export function QuestionReview({ question, answer, documentId, pages, onCheck }:
       )}
       {!reveal && (
         <div className="check-row">
-          <button type="button" className="button primary" disabled={graded && !selected.length} onClick={() => onCheck(evaluate(question, selected))}>
+          <button type="button" className="button primary" disabled={graded && (wait || !complete)} onClick={() => onCheck(evaluate(question, selected))}>
             {graded ? 'Comprobar respuesta' : question.finalAnswer || question.explanation ? 'Mostrar solución' : 'Marcar como repasada'}
           </button>
         </div>
       )}
+      {!practice && question.version && <RevisionEditor question={question}/>}
     </article>
   );
 }
