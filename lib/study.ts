@@ -27,6 +27,7 @@ export type StudyQuestion = {
   linked?: Origin;
   conflicts?: Origin[];
   duplicates?: number;
+  sharedStem?: string;
 };
 
 export type Answer = { selected: string[]; outcome: 'right' | 'wrong' | 'review' };

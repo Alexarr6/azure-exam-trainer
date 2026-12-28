@@ -75,3 +75,60 @@ describe('graphic exercises',()=>{
     expect(canGrade({...q,activity:undefined})).toBe(false);
   });
 });
+
+describe('printed copies', () => {
+  const pattern = '133559db'.repeat(96);
+  const statement = 'What is the first thing to prepare after the fruit has been washed and dried?';
+  const context = 'The basket contains 23 apples. ';
+  function exercise(prompt: string, id: string, keys=[1,1], sketch=pattern) {
+    return { ...question({ ...grid, keys, sketch }), id, documentId:id, questionText: prompt };
+  }
+
+  it('counts form headings with and without a dash as one and keeps the longest literal copy', () => {
+    const full = exercise('HOTSPOT - '+context+statement, 'z');
+    const copy = exercise('HOTSPOT '+context+statement,'a');
+    const part = exercise('HOTSPOT - '+statement,'b');
+    for (const data of [[full,copy,part],[part,copy,full]]) {
+      const result = buildBank(data);
+      expect(result.playable).toHaveLength(1);
+      expect(result.playable[0].questionText).toContain(context);
+      expect(result.records.every(q=>q.duplicates===3)).toBe(true);
+      expect(result.records.every(q=>!q.linked)).toBe(true);
+    }
+  });
+
+  it('does not borrow a key from a matching diagram and quarantines disagreeing readings', () => {
+    const full = exercise(context+statement, 'a');
+    const part = exercise(statement,'b',[0,0]);
+    expect(buildBank([full,part]).playable).toHaveLength(0);
+    const missing = { ...part, needsReview:true, flags:['final-answer-missing'], finalAnswer:null };
+    expect(buildBank([full,missing]).records[1].needsReview).toBe(true);
+  });
+
+  it('preserves distinct facts, operators, diagram layouts, unrelated prompts and ambiguous fragments', () => {
+    const full = exercise(context+statement,'a');
+    const other = exercise(context.replace('23','24')+statement,'b');
+    const partial = exercise(statement,'c');
+    const variants = [
+      other,exercise(context+statement.replace('first','last'),'c'),
+      exercise(context+statement.replace('after','before'),'d'),
+      exercise(context+statement.replace('first','First'),'e'),
+      exercise(context+statement.replace('thing','thing > 1'),'f'),
+      exercise(statement,'g',[1,1],'000000ff'.repeat(96)),
+      exercise('Choose the correct label.','h'),
+      exercise(context+statement.replace('been','not been'),'i'),
+    ];
+    for (const row of variants) expect(buildBank([row,full]).playable).toHaveLength(2);
+    const bank = buildBank([full,other,partial]);
+    expect(bank.records.every(q=>!q.linked)).toBe(true);
+    expect(bank.playable).toHaveLength(2);
+    expect(bank.records[2].flags).toContain('ambiguous-copy');
+  });
+
+  it('keeps printed signatures bounded and optional', () => {
+    expect(activitySchema.safeParse({...grid,sketch:pattern}).success).toBe(true);
+    for(const sketch of [pattern.slice(2),'f'.repeat(769),'Z'.repeat(768)]) {
+      expect(activitySchema.safeParse({...grid,sketch}).success).toBe(false);
+    }
+  });
+});

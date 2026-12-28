@@ -627,3 +627,15 @@ def test_complete_deck_does_not_override_another_warning(tmp_path):
     )
     [q] = study.parse(str(path))["questions"]
     assert q["needsReview"] and not q["activity"]["keys"]
+
+
+def test_the_layout_sketch_comes_from_the_blank_picture_only(tmp_path):
+    sketches = []
+    for i, marks in enumerate([[[0], [0], [0]], [[1], [1], [1]]]):
+        path = tmp_path / f"copy-{i}.pdf"
+        make_exercise(path, sheet(), sheet(marks), "HOTSPOT - Select a column.")
+        q = study.parse(str(path))["questions"][0]
+        sketches.append(q["activity"]["sketch"])
+    assert sketches[0] == sketches[1]
+    assert len(sketches[0]) == 32 * 24
+    assert Raster(sheet(rows=4)).sketch() != sketches[0]

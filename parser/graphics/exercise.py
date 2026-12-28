@@ -90,8 +90,12 @@ def _recognize(pdf, blank, solved, prompt, budget):
     source = blank.raster(pdf)
     target = solved.raster(pdf) if solved else None
     if PLACEMENT.search(prompt):
-        return cards(source, target, prompt, tessdata=os.getenv("TESSDATA_PREFIX"), budget=budget)
-    return matrix(source, target) or menus(source, target)
+        form = cards(source, target, prompt, tessdata=os.getenv("TESSDATA_PREFIX"), budget=budget)
+    else:
+        form = matrix(source, target) or menus(source, target)
+    if form:
+        form["sketch"] = source.sketch()
+    return form
 
 
 def _assign(q, form):

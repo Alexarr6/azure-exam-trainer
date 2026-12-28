@@ -72,6 +72,12 @@ class Raster:
         self.rgb = pixels.samples
         self.gray = pymupdf.Pixmap(pymupdf.csGRAY, pixels).samples
 
+    def sketch(self):
+        """Summarize blank ink coverage without reading any answer pixels."""
+        gray = pymupdf.Pixmap(pymupdf.csGRAY, self.w, self.h, self.gray, False)
+        sample = pymupdf.Pixmap(gray, 32, 24)
+        return "".join(format(min(15, (255 - pixel) // 5), "x") for pixel in sample.samples)
+
     def clip(self, rect):
         return Box(
             max(0, rect.left), max(0, rect.top), min(self.w, rect.right), min(self.h, rect.bottom)

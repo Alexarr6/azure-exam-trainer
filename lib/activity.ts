@@ -14,6 +14,7 @@ const region = z.object({
 export const activitySchema = z.object({
   kind: z.enum(['image', 'grid', 'menu', 'match', 'subset', 'sequence']),
   blank: region, solved: region.optional(),
+  sketch: z.string().regex(/^[0-9a-f]{768}$/).optional(),
   slots: z.array(z.array(zoneSchema).min(1).max(10)).max(24),
   keys: z.array(z.number().int().min(0).max(9)).max(24),
   cards: z.array(zoneSchema).max(10),

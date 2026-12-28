@@ -1,4 +1,5 @@
 import { activeGraphic, canGrade, responseRows, rowKeys, type Origin, type StudyQuestion } from '@/lib/study';
+import { markPrintedCopies, printedPrompt } from '@/lib/printed-copies';
 import { optionLabel } from '@/lib/review';
 
 export function groupName(value: string | null | undefined) {
@@ -13,7 +14,9 @@ export function identity(question: StudyQuestion) {
   const activity = activeGraphic(question);
   const shape = activity?.kind ?? question.revision?.kind ?? 'choice';
   const fields = activity?.slots.map(row => row.length) ?? question.revision?.rows.map(clean) ?? [];
-  return JSON.stringify([clean(question.questionText), question.options.map(o => clean(o.text)),
+  const stem = clean(question.questionText);
+  const prompt = activity && !question.revision ? question.sharedStem ?? printedPrompt(stem) : stem;
+  return JSON.stringify([prompt, question.options.map(o => clean(o.text)),
     shape, fields, question.revision?.zones ?? []]);
 }
 
@@ -56,7 +59,7 @@ function selectedKey(q: StudyQuestion) {
 function rank(q: StudyQuestion) {
   if (q.revision?.url) return 0;
   if (q.revision) return 1;
-  if (q.linked) return 4;
+  if (q.linked || q.sharedStem) return 4;
   if (q.requiredExcerpt) return 3;
   return 2;
 }
@@ -120,6 +123,7 @@ function applyClaims(items: StudyQuestion[], solutions: StudyQuestion[]) {
 
 export function buildBank(input: StudyQuestion[]) {
   const records = input.map(q => ({ ...q }));
+  markPrintedCopies(records);
   const groups = new Map<string, StudyQuestion[]>();
   const variants = new Map<string, Set<string>>();
   const open = new Map<string, StudyQuestion[]>();
