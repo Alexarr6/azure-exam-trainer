@@ -271,3 +271,41 @@ def test_multiple_columns_of_independent_questions_are_kept_separate(tmp_path):
         assert q["finalAnswer"] == "ABBA"[i - 1]
         assert [o["text"] for o in q["options"]] == [f"First {i}", f"Second {i}"]
         assert not q["needsReview"]
+
+
+def test_recurring_directions_and_facts_survive_page_boundaries(tmp_path):
+    pages = []
+    for i in range(1, 5):
+        pages.extend(
+            [
+                [(580, f"Question {i}"), (612, "Choose the smallest positive answer.")],
+                [
+                    (26, f"The north shelf has {i} jars."),
+                    (90, "Which jar matches?"),
+                    (155, "A. Small\nB. Medium\nAnswer: A"),
+                ],
+            ]
+        )
+    questions = parse(paper(tmp_path, pages))
+    assert len(questions) == 4
+    for i, q in enumerate(questions, 1):
+        assert "Choose the smallest positive answer." in q["questionText"]
+        assert f"north shelf has {i} jars." in q["questionText"]
+
+
+def test_repeated_footer_url_is_not_an_embedded_question(tmp_path):
+    pages = []
+    for i in range(1, 4):
+        pages.extend(
+            [
+                [
+                    (160, f"Question {i}"),
+                    (210, "Find the missing word."),
+                    (629, "https://catalog.example.org/pages?"),
+                ],
+                [(68, "Which item?"), (112, "A. Sky\nB. Forest\nAnswer: A")],
+            ]
+        )
+    questions = parse(paper(tmp_path, pages))
+    assert len(questions) == 3
+    assert all("https://" not in q["questionText"] for q in questions)

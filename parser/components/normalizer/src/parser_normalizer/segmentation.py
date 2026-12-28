@@ -102,11 +102,39 @@ def _column_order(blocks: list[CanonicalBlock], width: float | None):
     return left + right
 
 
+def _running_head(line: CanonicalBlock, height: float | None):
+    """Match running furniture at a stable margin while preserving instructions."""
+    rect, text = line.bbox, line.text
+    if (
+        not rect
+        or not height
+        or (rect.y >= height * 0.065 and rect.y + rect.height <= height * 0.94)
+    ):
+        return None
+    if EXPLICIT.match(text) or OPTION.match(text) or NUMBERED.match(text):
+        return None
+    if text.lower().startswith(("https://", "http://")):
+        key = text
+    elif text.isdigit():
+        key = "#"
+    else:
+        if not 3 <= len(text.split()) <= 8 or text.endswith((".", "!", "?", ":", ";")):
+            return None
+        if re.match(
+            r"^(?:correct |final )?(answer|respuesta|solution|explanation|explicación|references?)\b",
+            text,
+            re.I,
+        ):
+            return None
+        key = re.sub(r"\b(?:page|página)\s+\d+\b", "page #", text.lower())
+    return round(rect.y * 100 / height), key
+
+
 def _clean_lines(document: CanonicalDocument) -> tuple[list[CanonicalBlock], set[int]]:
     lines = []
     column_pages = set()
     margins = defaultdict(set)
-    edge_ids = set()
+    at_edge = {}
     discussion = False
     for page in sorted(document.pages, key=lambda p: p.page_number):
         blocks, discussion = _body_blocks(page.blocks, discussion)
@@ -123,31 +151,13 @@ def _clean_lines(document: CanonicalDocument) -> tuple[list[CanonicalBlock], set
                     continue
                 role = block.role if index == 0 else "body"
                 line = block.model_copy(update={"text": text, "role": role})
-                if (
-                    line.bbox
-                    and page.height
-                    and (
-                        line.bbox.y < page.height * 0.065
-                        or line.bbox.y + line.bbox.height > page.height * 0.94
-                    )
-                    and (len(text.split()) >= 3 or text.isdigit() or text.startswith("http"))
-                    and len(text) < 100
-                    and not text.endswith("?")
-                    and not marker
-                    and not OPTION.match(text)
-                    and not NUMBERED.match(text)
-                ):
-                    key = re.sub(r"\d+", "#", text.lower())
-                    if not re.match(
-                        r"^(?:correct |final )?(answer|respuesta|solution|explanation|explicación|references?)\b",
-                        key,
-                    ):
-                        margins[key].add(page.page_number)
-                        edge_ids.add(id(line))
+                if key := _running_head(line, page.height):
+                    margins[key].add(page.page_number)
+                    at_edge[id(line)] = key
                 lines.append(line)
     output = []
     for line in lines:
-        if id(line) in edge_ids and len(margins[re.sub(r"\d+", "#", line.text.lower())]) >= 3:
+        if id(line) in at_edge and len(margins[at_edge[id(line)]]) >= 3:
             continue
         if output and line.bbox and output[-1].bbox and line.page_number == output[-1].page_number:
             prev = output[-1]
