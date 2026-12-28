@@ -132,3 +132,23 @@ def test_discussion_painted_under_question_is_excluded(tmp_path: Path):
     assert [o.text for o in q.options] == ["Circle", "Square"]
     assert q.final_answer == "A"
     assert not q.explanation
+
+
+def test_inline_terminal_key_can_label_multiple_questions():
+    first, second = parse(
+        "1. ¿Cuál es un animal?\nA. Oso\nB. Mesa\n2. Elige dos colores.\nA. Rojo\nB. Cielo\nC. Verde\nClave de respuestas: 1-A, 2. A,C"
+    )
+    assert [first.final_answer, second.final_answer] == ["A", "A,C"]
+    assert not first.needs_review and not second.needs_review
+
+
+def test_repeated_option_text_must_agree_with_the_key():
+    correct, inconsistent, ambiguous = parse(
+        "Q1. Which is a fruit?\nA. Plum\nB. Sky\nAnswer: A. Plum\nQ2. Choose.\nA. Tea\nB. Milk\nAnswer: A) Milk\nQ3. Choose a letter.\nA. B\nB. D\nAnswer: B"
+    )
+    assert correct.final_answer == "A" and not correct.needs_review
+    assert all(q.needs_review and not q.final_answer for q in (inconsistent, ambiguous))
+
+
+def test_a_numbered_list_alone_does_not_make_a_quiz():
+    assert not parse("1. Find a pan.\n2. Heat the oil.\n3. Add vegetables.")

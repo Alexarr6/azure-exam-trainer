@@ -157,7 +157,19 @@ def _labels(value: str, options: list[ParsedOption]) -> tuple[str, ...]:
     """Accept an exact answer text or an unambiguous set of explicit option labels."""
     value = value.strip().strip("(). ").upper()
     exact = [option.label for option in options if option.text.strip(" .").upper() == value]
+    annotated = re.fullmatch(r"([A-J])[.):\-]\s+(.+)", value)
+    if annotated:
+        return (
+            (annotated[1],)
+            if any(
+                o.label == annotated[1] and o.text.strip(" .").upper() == annotated[2]
+                for o in options
+            )
+            else ()
+        )
     if len(exact) == 1:
+        if len(value) == 1 and value != exact[0] and any(o.label == value for o in options):
+            return ()
         return tuple(exact)
     value = re.sub(r"\s+(?:AND|Y)\s+", ",", value)
     if not re.fullmatch(r"[A-J](?:[\s,;/+&]*[A-J]){0,9}", value):

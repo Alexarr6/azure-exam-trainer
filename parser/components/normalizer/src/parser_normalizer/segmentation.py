@@ -21,10 +21,10 @@ PAGE_NOISE = re.compile(
     re.I,
 )
 KEY_HEADER = re.compile(
-    r"^(?:answer key|answers|clave de respuestas|solucionario|respuestas)\s*:?\s*$", re.I
+    r"^(?:answer key|answers|clave de respuestas|solucionario|respuestas)\s*(?::\s*(\d.*)?)?$", re.I
 )
 KEY_PAIR = re.compile(
-    r"(?:^|[\s;|])(\d{1,4})\s*[.):\-]?\s*([A-J](?:\s*[,/]\s*[A-J])*)(?=\s|[;|]|$)", re.I
+    r"(?:^|[\s,;|])(\d{1,4})\s*[.):\-]?\s*([A-J](?:\s*[,/]\s*[A-J])*)(?=\s|[,;|]|$)", re.I
 )
 
 
@@ -136,11 +136,13 @@ def _clean_lines(document: CanonicalDocument) -> list[CanonicalBlock]:
 def _answer_sheet(lines: list[CanonicalBlock]) -> dict[str, list[str]]:
     """Accept an explicit terminal answer sheet only when it contains numbered entries."""
     for index in range(len(lines) - 1, -1, -1):
-        if not KEY_HEADER.match(lines[index].text):
+        header = KEY_HEADER.match(lines[index].text)
+        if not header:
             continue
         keys = defaultdict(list)
-        for line in lines[index + 1 :]:
-            for n, value in KEY_PAIR.findall(line.text):
+        entries = [header[1] or "", *(line.text for line in lines[index + 1 :])]
+        for entry in entries:
+            for n, value in KEY_PAIR.findall(entry):
                 keys[n].append(value)
         if keys and not any(
             EXPLICIT.match(b.text) or OPTION.match(b.text) for b in lines[index + 1 :]
@@ -192,6 +194,20 @@ def segment_question_candidates(
     keys = _answer_sheet(lines)
     explicit_mode = any(EXPLICIT.match(b.text) or b.role == "question_label" for b in lines)
     numbered = set() if explicit_mode else _numbered_starts(lines)
+    if (
+        numbered
+        and not keys
+        and not any(
+            OPTION.match(line.text)
+            or re.search(
+                r"[?¿]|(?:^|\s)(?:[-=]+>|[→⇒]|(?:answers?|respuestas?|soluci[oó]n)\s*:|\(?A[.)]\s+\S.{0,512}\s\(?B[.)]\s)",
+                line.text,
+                re.I,
+            )
+            for line in lines
+        )
+    ):
+        numbered.clear()
     candidates = []
     warnings = []
     current = None

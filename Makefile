@@ -5,7 +5,7 @@ UV ?= uv
 PNPM ?= pnpm
 PYTHON ?= python
 PARSER_RUNNER := run_cli.py
-PARSER_EXTRACTOR ?= legacy_pymupdf_text
+PARSER_EXTRACTOR ?= local_layout
 EXTRACTOR ?= $(PARSER_EXTRACTOR)
 PDF ?=
 
@@ -16,7 +16,7 @@ help:
 	  'Available targets:' \
 	  '  make parser-preflight              # verify uv and parser workspace basics' \
 	  '  make parser-sync                   # sync parser virtualenv with uv' \
-	  '  make parser-run PDF=... [EXTRACTOR=legacy_pymupdf_text|azure_document_intelligence]' \
+	  '  make parser-run PDF=... [EXTRACTOR=local_layout|legacy_pymupdf_text|azure_document_intelligence]' \
 	  '  make parser-run-azure PDF=...      # shortcut for Azure DI extractor' \
 	  '  make parser-run-legacy PDF=...     # shortcut for legacy PyMuPDF extractor' \
 	  '  make parser-test                   # parser pytest suite' \
