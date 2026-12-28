@@ -597,3 +597,33 @@ def test_distinguish_color_fringing_from_an_extra_answer_band():
     assert paired and paired["keys"] == [2, 0]
     opposite = menus(raw, faded_lists([2, 0], ink=0.30, extra=True))
     assert not opposite or not opposite["keys"]
+
+
+@pytest.mark.parametrize(
+    "count,accepted",
+    [("three", True), ("3", True), ("two", False), ("three items. Choose four", False)],
+)
+def test_pdf_rechecks_selection_count_after_reading_the_complete_deck(tmp_path, count, accepted):
+    path = tmp_path / "ordering.pdf"
+    prompt = f"Drag and drop. Which {count} should be arranged in order?"
+    make_exercise(path, board(), board([3, 1, 2]), prompt, other_page=True)
+    [q] = study.parse(str(path))["questions"]
+    assert q["needsReview"] is not accepted
+    assert q["activity"]["keys"] == ([3, 1, 2] if accepted else [])
+    if accepted:
+        assert q["finalAnswer"] == "D,B,C"
+    else:
+        assert "selection-count" in {r["code"] for r in q["confidenceReasons"]}
+
+
+def test_complete_deck_does_not_override_another_warning(tmp_path):
+    path = tmp_path / "missing-context.pdf"
+    make_exercise(
+        path,
+        board(),
+        board([3, 1, 2]),
+        "Case study. Drag and drop. Choose three in order.",
+        other_page=True,
+    )
+    [q] = study.parse(str(path))["questions"]
+    assert q["needsReview"] and not q["activity"]["keys"]

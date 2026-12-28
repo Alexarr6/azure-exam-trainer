@@ -33,10 +33,25 @@ VISUAL = re.compile(
     re.I,
 )
 VOTE = re.compile(r"^(?:[A-J]{1,6}\s*\(\s*\d+(?:\.\d+)?\s*%\s*\)\s*)+$", re.I)
+COUNTS = {
+    word: i
+    for series in (
+        "two three four five six seven eight nine ten",
+        "dos tres cuatro cinco seis siete ocho nueve diez",
+    )
+    for i, word in enumerate(series.split(), 2)
+}
 COUNT = re.compile(
-    r"\b(?:select|choose|which|select the|elige|selecciona|qué)\s+(two|three|four|dos|tres|cuatro|[234])\b",
+    r"\b(?:select(?: the)?|choose|which|elige|selecciona|qué)\s+("
+    + "|".join(COUNTS)
+    + r"|10|[2-9])\b",
     re.I,
 )
+
+
+def requested_counts(stem: str) -> set[int]:
+    """Collect all explicit arity constraints before accepting a complete solution."""
+    return {int(word) if word.isdigit() else COUNTS[word] for word in COUNT.findall(stem.lower())}
 
 
 @dataclass(slots=True)
@@ -209,14 +224,9 @@ def assemble_question_candidate(candidate: QuestionCandidate, *, ordinal: int) -
         parts.reasons["metadata-leak"] = "The prompt may include solution text"
     if candidate.ocr:
         parts.reasons["ocr"] = "Text was recognized from an image"
-    count = COUNT.search(stem)
-    if count:
-        word = count[1].lower()
-        expected = {"two": 2, "dos": 2, "three": 3, "tres": 3, "four": 4, "cuatro": 4}.get(
-            word, word
-        )
-        if len(labels) != int(expected):
-            parts.reasons["selection-count"] = "The answer count differs from the prompt"
+    expected = requested_counts(stem)
+    if expected and expected != {len(labels)}:
+        parts.reasons["selection-count"] = "The answer count differs from the prompt"
     valid = bool(labels) and set(labels).issubset({option.label for option in options})
     for option in options:
         option.is_correct = valid and option.label in labels

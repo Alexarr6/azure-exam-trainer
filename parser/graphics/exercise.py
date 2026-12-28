@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 import pymupdf
 
+from parser_normalizer.assembly import requested_counts
+
 from .cards import cards
 from .grid import matrix
 from .menu import menus
@@ -151,7 +153,14 @@ def add_exercise(pdf, candidate, q, areas, cache, stop, next_marker, warnings, b
     ):
         q["regions"] = prefix
     if form["kind"] != "image":
-        if warnings - {"visual-context", "options-missing", "final-answer-missing"} or not solved:
+        resolved = {"visual-context", "options-missing", "final-answer-missing"}
+        if (
+            form["cards"]
+            and form["keys"]
+            and requested_counts(q["questionText"]) == {len(form["keys"])}
+        ):
+            resolved.add("selection-count")
+        if warnings - resolved or not solved:
             form["keys"] = []
         _assign(q, form)
     return True

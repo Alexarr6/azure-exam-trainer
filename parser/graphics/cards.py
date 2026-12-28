@@ -7,6 +7,8 @@ from collections import defaultdict
 from itertools import combinations
 from statistics import median
 
+from parser_normalizer.assembly import requested_counts
+
 from .labels import captions, reconcile
 from .raster import Box, Raster, similar
 
@@ -16,10 +18,6 @@ SEQUENCE = re.compile(
 )
 UNORDERED = re.compile(
     r"\b(?:any order|order (?:is )?(?:irrelevant|not important)|cualquier orden|sin orden)\b", re.I
-)
-SUBSET = re.compile(
-    r"\b(?:select|which|choose|elige|selecciona|qué)\s+(two|three|four|five|six|seven|eight|nine|ten|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|10|[2-9])\b",
-    re.I,
 )
 
 
@@ -72,22 +70,6 @@ def _lookup(tokens, label):
     if ranked[0][0] < 0.88 or ranked[0][0] - ranked[1][0] < 0.095:
         return None
     return ranked[0][1]
-
-
-def _requested_count(prompt):
-    match = SUBSET.search(prompt)
-    if not match:
-        return None
-    number = match[1].lower()
-
-    if number.isdigit():
-        return int(number)
-    for words in (
-        "two three four five six seven eight nine ten",
-        "dos tres cuatro cinco seis siete ocho nueve diez",
-    ):
-        if number in words.split():
-            return words.split().index(number) + 2
 
 
 def _unfilled(blank, destinations, labels):
@@ -211,7 +193,10 @@ def cards(blank: Raster, solution: Raster | None, prompt: str, *, tessdata=None,
         return None
     ordered = bool(SEQUENCE.search(prompt) and not UNORDERED.search(prompt))
     kind = "sequence" if ordered else "match"
-    count = _requested_count(prompt)
+    requested = requested_counts(prompt)
+    if len(requested) > 1:
+        return None
+    count = next(iter(requested), None)
     result = (
         _resolve(blank, solution, columns, labels, ordered, count, tessdata, budget)
         if solution
