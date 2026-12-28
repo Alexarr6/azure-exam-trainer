@@ -466,6 +466,22 @@ describe('private review', () => {
 });
 
 describe('opt-in rereading', () => {
+  it('requires an exact passage when an exhibit or regional OCR changes the opening words', async () => {
+    const { sameReadingPosition } = await import('@/lib/reading');
+    const printed = 'Move the second photo from the lower drawer to the board';
+    const prompt = 'Which of the four photographs is still on the shelf?';
+    const recovered = question({
+      questionText: prompt,
+      options: [{ displayOrder:1, label:'A',text:printed,isCorrect:true }],
+      confidenceReasons:[{ code:'region-ocr', severity:'warning', message:'Check the scan' }],
+    });
+    expect(sameReadingPosition(printed,recovered)).toBe(true);
+    expect(sameReadingPosition(printed,{ ...recovered,confidenceReasons:[] })).toBe(false);
+    expect(sameReadingPosition('Choose a location.', recovered)).toBe(false);
+    expect(sameReadingPosition(printed.replace('lower','upper').replace('from','above'),recovered)).toBe(false);
+    expect(sameReadingPosition(prompt,{ ...recovered,questionText:'Before the visit. '+prompt })).toBe(true);
+  });
+
   it('refuses changed files, shifted positions or counts before storing a reversible overlay', async () => {
     const { getDocument } = await import('@/lib/documents');
     const { saveReading, readingWindows } = await import('@/lib/reading');

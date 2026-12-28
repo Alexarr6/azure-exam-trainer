@@ -49,8 +49,27 @@ export function applyReading(raw: StudyQuestion, reasons: unknown): StudyQuestio
   });
 }
 
-function anchor(value: string) {
-  return value.normalize().trim().split(/\s+/).slice(0, 3).join(' ');
+function tokens(value: string) {
+  return value.normalize().trim().split(/\s+/);
+}
+
+export function sameReadingPosition(original: string, next: ParseDocumentPayload['questions'][number]) {
+  const before = tokens(original);
+  const after = tokens(next.questionText);
+  if (before.slice(0,3).join(' ') === after.slice(0,3).join(' ')) return true;
+  if (before.length < 8) return false;
+  const text = [next.questionText];
+  if (next.confidenceReasons.some(reason => reason.code === 'region-ocr')) {
+    text.push(...next.options.map(option => option.text));
+  }
+  const phrases = new Set<string>();
+  for (let i=0; i+8<=before.length; i++) phrases.add(before.slice(i,i+8).join(' '));
+  const recovered = tokens(text.join(' '));
+  for (let i=0; i+8<=recovered.length; i++) {
+    const phrase = recovered.slice(i,i+8).join(' ');
+    if (phrase.length >= 32 && phrases.has(phrase)) return true;
+  }
+  return false;
 }
 
 export async function saveReading(id: string, digest: string, payload: ParseDocumentPayload) {
@@ -71,7 +90,7 @@ export async function saveReading(id: string, digest: string, payload: ParseDocu
     const matches = doc.questions.every((row, i) => {
       const q = payload.questions[i];
       return row.sourcePage === q.sourcePage && row.sourceOrdinal === q.sourceOrdinal &&
-        anchor(row.questionText) === anchor(q.questionText);
+        sameReadingPosition(row.questionText,q);
     });
     if (!matches) return false;
     for (const [index, row] of doc.questions.entries()) {
