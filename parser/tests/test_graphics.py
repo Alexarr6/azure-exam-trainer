@@ -657,3 +657,39 @@ def test_identical_bitmaps_stay_aligned_at_fractional_page_offsets():
             assert (actual.w, actual.h) == (image.width, image.height)
             results.append(actual.gray)
         assert len(results) == 2 and results[0] == results[1]
+
+
+def route_list(tint=None, *, alter=False):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=470, height=245)
+        for i, route in enumerate([16, (52 if alter else 51), 29, 74]):
+            y = 40 + i * 36
+            page.draw_rect(
+                (100, y, 415, y + 36),
+                color=(0.2, 0.2, 0.2),
+                fill=tint if i == 1 else None,
+                width=2,
+            )
+            page.insert_text((111, y + 23), f"Morning service on route {route}", fontsize=16)
+        return Raster(page.get_pixmap())
+
+
+@pytest.mark.parametrize(
+    "fill", [(0.96, 0.76, 0.4), (0.25, 0.73, 1), (0.75, 0.6, 0.84), (0.4, 0.55, 0.75)]
+)
+def test_tinted_labels_can_be_compared_to_unshaded_text(fill):
+    form = menus(route_list(), route_list(fill))
+    assert form and form["keys"] == [1]
+
+
+def test_changed_digit_in_an_otherwise_identical_label_needs_review():
+    form = menus(route_list(), route_list((0.93, 1, 0.72), alter=True))
+    assert not form or not form["keys"]
+
+
+def test_grid_with_a_changed_digit_in_a_statement_needs_review():
+    labels = [f"The shuttle leaves at 9:{n}." for n in (16, 29, 41)]
+    changed = [labels[0], labels[1].replace("29", "28"), labels[2]]
+    blank = Raster(sheet(names=labels))
+    solved = Raster(sheet([[1], [1], [0]], names=changed))
+    assert not matrix(blank, solved)["keys"]

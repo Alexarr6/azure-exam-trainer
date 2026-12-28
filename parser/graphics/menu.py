@@ -151,7 +151,9 @@ def _read(blank, solution, soft):
             border_a = max(2, round(a.h * 0.13))
             border_b = max(2, round(b.h * 0.13))
             if not similar(
-                blank.signature(a.grow(-border_a)), solution.signature(b.grow(-border_b)), 0.80
+                blank.signature(a.grow(-border_a), relative=True),
+                solution.signature(b.grow(-border_b), relative=True),
+                0.80,
             ):
                 return form
         marks = [_highlight(solution, b) for b in target]

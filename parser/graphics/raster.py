@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import cached_property
+from statistics import median
 from typing import NamedTuple
 
 import pymupdf
@@ -52,9 +53,33 @@ class Box(NamedTuple):
 class Signature:
     aspect: float
     ink: set[int]
+    detail: tuple[bytes, ...]
+    background: int
+
+    def _localized_change(self, other):
+        """Check individual strokes that may disappear when comparing long lines at low resolution."""
+        if not self.detail or len(self.detail) != len(other.detail):
+            return False
+        height = len(self.detail)
+        width = min(len(self.detail[0]), len(other.detail[0]))
+        if abs(len(self.detail[0]) - len(other.detail[0])) > height:
+            return False
+        first, last = width, -1
+        total = 0
+        for line, peer in zip(self.detail, other.detail):
+            if line == peer and self.background == other.background:
+                continue
+            for x, (a, b) in enumerate(zip(line, peer)):
+                if (a * 3 < self.background and b * 3 > 2 * other.background) or (
+                    b * 3 < other.background and a * 3 > 2 * self.background
+                ):
+                    first = min(first, x)
+                    last = max(last, x)
+                    total += 1
+        return total >= 3 and last - first + 1 <= min(width / 2, height * 2)
 
     def similarity(self, other):
-        if not other or not self.ink or not other.ink:
+        if not other or not self.ink or not other.ink or self._localized_change(other):
             return 0
         ratio = min(self.aspect, other.aspect) / max(self.aspect, other.aspect)
         return ratio * 2 * len(self.ink & other.ink) / (len(self.ink) + len(other.ink))
@@ -112,14 +137,21 @@ class Raster:
                     marked += 1
         return marked / (r.w * r.h)
 
-    def signature(self, rect, *, trim_rules=False):
+    def signature(self, rect, *, trim_rules=False, relative=False):
         """Compare foreground shapes independent of page offset and image scale."""
         r = self.clip(rect)
         if r.w < 3 or r.h < 3:
             return None
+        background = 255
+        foreground = DARK
+        if relative:
+            sample = b"".join(self.rows(r))[:: max(1, r.w * r.h // 2048)]
+            background = round(median(sample))
+            cutoff = round(154 * background / 255)
+            foreground = re.compile(rf"[\x00-\x{cutoff:02x}]+".encode("ascii"))
         ink = []
         for y, line in enumerate(self.rows(r)):
-            for region in DARK.finditer(line):
+            for region in foreground.finditer(line):
                 if trim_rules and region.end() - region.start() >= r.w * 0.6:
                     continue
                 ink.append((region.start(), region.end(), y))
@@ -139,7 +171,12 @@ class Raster:
             last = ((end - left) * 60 - 1) // width
             for line in range((y - top) * 10 // height, ((y - top + 1) * 10 - 1) // height + 1):
                 cells.update(range(60 * line + start, 60 * line + last + 1))
-        return Signature(width / height, cells)
+        detail = ()
+        if width > 60 and height * width <= 150_000:
+            edge = r.left + left
+            start = r.top + top
+            detail = tuple(self.rows(Box(edge, start, edge + width, start + height)))
+        return Signature(width / height, cells, detail, background)
 
     @cached_property
     def components(self):
