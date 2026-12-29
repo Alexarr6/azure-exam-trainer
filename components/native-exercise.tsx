@@ -4,12 +4,16 @@ import { useEffect, useId, useState } from 'react';
 import { readExercise } from '@/app/documents/native';
 import { Placements, Result, type ExerciseProps } from '@/components/placements';
 import { Icon } from '@/components/ui';
+import { questionFormat } from '@/lib/formats';
 import { place, type NativeData } from '@/lib/native';
 import type { StudyQuestion } from '@/lib/study';
 
 export function useExercise(question: StudyQuestion) {
   const {id,version,excerptCount,activity,revision} = question;
-  const needed = !!version && (!!excerptCount || (!!activity && !revision));
+  const formType = questionFormat(question);
+  const recover = question.sourcePage && question.needsReview && !question.options.length &&
+    (formType === 'placement' || formType === 'hotspot');
+  const needed = !!version && (!!excerptCount || (!revision && (!!activity || !!recover)));
   const [data,setData] = useState<NativeData | null>();
   const [retry,setRetry] = useState(0);
   useEffect(()=>{

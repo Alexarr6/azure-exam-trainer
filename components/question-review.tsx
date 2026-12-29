@@ -6,7 +6,7 @@ import { Icon } from '@/components/ui';
 import Link from 'next/link';
 import { questionFormat, formatNames } from '@/lib/formats';
 import { Comparison, Figure, location } from '@/components/graphic-exercise';
-import { DataTables, NativeExercise, useExercise, WordChoices } from '@/components/native-exercise';
+import { DataTables, NativeExercise, useExercise } from '@/components/native-exercise';
 import { nativeExercise } from '@/lib/native';
 import { RevisionEditor } from '@/components/revision-editor';
 import { Excerpts } from '@/components/excerpts';
@@ -44,7 +44,10 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   const solution = graded && reveal && fields ? rowKeys(question).map(key =>
     question.options.find(o=>o.label===key)?.id ?? '') : undefined;
   const zones=question.revision?.zones;
-  const unstructured=!validOptions && !exercise && (format==='hotspot' || format==='placement');
+  const free = !validOptions && !exercise && !zones;
+  const formPage = reader.data?.formPage;
+  const references = (reader.data?.referencePages ?? []).filter(page => page <= pages);
+  const draft = selected[0]?.startsWith('draft:') ? selected[0].slice(6) : '';
   const pending = reader.waiting && !exercise && !validOptions;
 
   function choose(id: string) {
@@ -65,6 +68,10 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
       {reader.failed && <p className="note">No se han podido leer todas las etiquetas.
         <button type="button" className="text-button" onClick={reader.retry}>Reintentar</button></p>}
       {reader.data && <DataTables tables={reader.data.tables}/>}
+      {!!references.length && <div className="source-list">
+        <span>Material de la pregunta</span>
+        {references.map(page=><SourceViewer key={page} id={documentId} page={page} total={pages}/>)}
+      </div>}
       {!!parts.length && !reader.waiting && <Excerpts key={parts.join('-')} id={question.id} parts={parts} onReady={setLoaded} />}
       {!graded && <p className="note"><Icon name="info" size={18}/><span><strong>Sin nota.</strong> {reviewMessage(question)}</span></p>}
       {question.conflicts?.length && !practice ? <div className="related">
@@ -79,9 +86,14 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
       })}</Figure>}
       {exercise && !reader.waiting && <NativeExercise form={exercise} reveal={reveal} selected={selected}
         onSelect={setPicked} solution={solution}/>}
-      {!pending && unstructured && <section className="native-exercise">
-        <p>Faltan datos para reconstruir las opciones. Puedes ensayar con el texto o completar la ficha.</p>
-        <WordChoices lines={[question.questionText]} selected={selected} onSelect={setPicked} reveal={reveal}/>
+      {!pending && free && <section className="native-exercise">
+        {(format==='hotspot' || format==='placement') &&
+          <p className="exercise-hint">No se distinguen todas las opciones. Anota tu respuesta o completa la ficha para practicar con controles.</p>}
+        <label className="free-response">
+          <span>Tu respuesta</span>
+          <textarea maxLength={1200} rows={3} value={draft} readOnly={reveal} placeholder="Escribe aquí tu propuesta"
+            onChange={event=>setPicked(event.target.value ? ['draft:'+event.target.value] : [])}/>
+        </label>
       </section>}
       {!exercise && validOptions && (
         <fieldset className="options" aria-describedby="stem" disabled={reveal}>
@@ -103,7 +115,10 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
           })}
         </fieldset>
       )}
-      {question.activity && !zones && <Comparison id={question.id}/>}
+      {formPage && formPage <= pages && formPage !== source &&
+        <div className="source-list"><span>Opciones recuperadas</span>
+          <SourceViewer id={documentId} page={formPage} total={pages}/></div>}
+      {question.activity && !zones && (!formPage || formPage === question.activity.blank.page) && <Comparison id={question.id}/>}
       <div role="status" aria-live="polite">
         {reveal && (
           <div className={`feedback ${feedback}`}>

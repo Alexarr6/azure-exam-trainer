@@ -64,3 +64,61 @@ def test_a_failed_or_disabled_ocr_never_makes_an_empty_set_look_answerable(monke
     monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
     blank = Raster(sheet())
     assert read_form(blank, matrix(blank, None), "") is None
+
+
+@ocr
+def test_old_entry_recovers_the_blank_only_after_a_unique_prompt_match(tmp_path):
+    prompt = "HOTSPOT - Choose a column for every observation."
+    path = paper(
+        tmp_path,
+        [
+            [(510, "Question 16\n" + prompt)],
+            [(60, "The description continues."), (96, image())],
+            [(100, "Additional observations.")],
+            [(20, sheet().tobytes()), (160, "Answer:"), (196, image("Confidential solution text"))],
+        ],
+    )
+    with pymupdf.open(path) as pdf:
+        result = describe(pdf, {"sourcePage": 1, "prompt": prompt})
+    assert result["formPage"] == 4
+    assert result["referencePages"] == [2]
+    assert result["form"]["kind"] == "grid"
+    assert result["form"]["choices"] == [["High", "Low"]]
+    assert "keys" not in result["form"] and "Confidential" not in str(result)
+
+
+@pytest.mark.parametrize("barrier", ["Question 17", "Explanation:", "Answer:", "Pregunta 9"])
+def test_another_items_answer_area_is_never_reused(tmp_path, barrier):
+    prompt = "HOTSPOT - Choose a column for every observation."
+    path = paper(
+        tmp_path,
+        [
+            [(510, "Question 16\n" + prompt)],
+            [(30, barrier), (100, sheet().tobytes()), (320, "Answer:")],
+        ],
+    )
+    with pymupdf.open(path) as pdf:
+        assert "form" not in describe(pdf, {"sourcePage": 1, "prompt": prompt})
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_unmatched_and_ambiguous_stems_cannot_pick_another_exercise(tmp_path, same):
+    prompt = "HOTSPOT - Choose a column for every observation."
+    path = paper(
+        tmp_path,
+        [
+            [(45, "Question 7\n" + prompt), (260, "Question 11\n" + prompt)],
+            [(100, sheet().tobytes()), (320, "Answer:")],
+        ],
+    )
+    with pymupdf.open(path) as pdf:
+        text = prompt if same else "HOTSPOT - Choose an element from the landscape."
+        assert "form" not in describe(pdf, {"sourcePage": 1, "prompt": text})
+
+
+@ocr
+def test_image_only_entry_recovers_ungraded_native_controls(tmp_path):
+    blank = Raster(sheet(scale=1.5))
+    form = read_form(blank, {"kind": "image", "slots": []}, "HOTSPOT")
+    assert form["kind"] == "grid"
+    assert len(form["rows"]) == 3 and "keys" not in form

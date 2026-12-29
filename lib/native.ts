@@ -19,6 +19,8 @@ const tableSchema = z.array(z.array(text.min(1)).min(2).max(10)).min(2).max(35)
 
 export const nativeSchema = z.object({
   form: formSchema.optional(),
+  formPage: z.number().int().min(1).max(1500).optional(),
+  referencePages: z.array(z.number().int().min(1).max(1500)).max(4).optional(),
   tables: z.array(tableSchema).max(6),
   remaining: z.array(z.number().int().min(1).max(3)).max(3),
 }).strict();
@@ -44,7 +46,13 @@ export function nativeExercise(q: StudyQuestion, form?: NativeForm): Exercise | 
   const graphic = activeGraphic(q);
   if (!graphic) {
     if (!form || q.options.length || !q.needsReview) return;
-    return { ...form, ids:idList(q,Math.max(0,...form.choices.map(g=>g.length))), incomplete:false, rehearsal:true };
+    const type = form.kind === 'menu' ? 'Lista' : form.kind === 'sequence' ? 'Paso' :
+      form.kind === 'grid' ? 'Fila' : form.kind === 'subset' ? 'Selección' : 'Destino';
+    const rows = form.rows.map((r,i) => r.trim() || type+' '+(i+1));
+    const choices = form.choices.map(group => group.map((s,i) => s.trim() || 'Opción '+(i+1)));
+    const incomplete = form.choices.some(group => group.some(s=>!s.trim()) || new Set(group).size !== group.length) ||
+      (form.kind === 'grid' && form.rows.some(s=>!s.trim()));
+    return { ...form, rows, choices, ids:idList(q,Math.max(0,...choices.map(g=>g.length))), incomplete, rehearsal:true };
   }
   const match = form?.kind === graphic.kind && form.rows.length === graphic.slots.length &&
     graphic.slots.every((_,i) => form.choices[form.kind === 'menu' ? i : 0]?.length === optionCount(graphic,i));
@@ -52,7 +60,7 @@ export function nativeExercise(q: StudyQuestion, form?: NativeForm): Exercise | 
   let incomplete = !read;
   const rows = graphic.slots.map((_,i) => {
     const name = read?.rows[i]?.trim();
-    if (!name && (graphic.kind === 'grid' || graphic.kind === 'match')) incomplete = true;
+    if (!name && (graphic.kind === 'grid' || (graphic.kind === 'match' && read?.rows.some(s=>s.trim())))) incomplete = true;
     return name || destinationName(graphic,i);
   });
   const choices = Array.from({ length:graphic.kind === 'menu' ? rows.length : 1 }, (_,i) => {

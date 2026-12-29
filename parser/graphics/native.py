@@ -7,6 +7,11 @@ from statistics import median
 
 import pymupdf
 
+from .cards import cards as read_cards
+from .continuation import locate_blank
+from .exercise import PLACEMENT
+from .grid import matrix
+from .menu import menus
 from .rehearsal import rehearse
 from .raster import Box, Raster, MAX_PIXELS
 from .transcribe import read_strips, simple_table, words_for
@@ -92,6 +97,14 @@ def read_form(image, activity, prompt):
     kind = activity["kind"]
     rows = [[_pixels(image, zone) for zone in row] for row in activity["slots"]]
     if kind == "image" or not rows:
+        controls = (
+            read_cards(image, None, prompt)
+            if PLACEMENT.search(prompt)
+            else matrix(image, None) or menus(image, None)
+        )
+        if controls and controls["slots"]:
+            if recognized := read_form(image, controls, prompt):
+                return recognized
         return rehearse(image, prompt)
     if kind == "grid":
         result = _grid(image, rows)
@@ -121,10 +134,43 @@ def _bounded(page, rect):
         )
 
 
+def _recover(pdf, source, result):
+    prompt = source.get("prompt", "")
+    found = locate_blank(pdf, source.get("sourcePage"), prompt)
+    if not found:
+        return
+    blank = found[-1]
+    if (blank.width + 2) * (blank.height + 2) > MAX_PIXELS:
+        return
+    image = blank.raster(pdf)
+    form = read_form(image, {"kind": "image", "slots": []}, prompt)
+    if not form:
+        return
+    result["form"] = form
+    result["formPage"] = blank.page
+    covered = source.get("windows", [])
+    pages = sorted(
+        {
+            f.page
+            for f in found[:-1]
+            if not any(
+                area["page"] == f.page
+                and area["top"] <= f.rect.y0 + 1
+                and f.rect.y1 <= area["bottom"] + 1
+                for area in covered
+            )
+        }
+    )
+    if pages:
+        result["referencePages"] = pages
+
+
 def describe(pdf, source):
     result = {"tables": [], "remaining": []}
     activity = source.get("activity")
-    if activity:
+    if (not activity or activity["kind"] == "image") and source.get("sourcePage"):
+        _recover(pdf, source, result)
+    if activity and not result.get("form"):
         blank = activity["blank"]
         rect = pymupdf.Rect(blank["left"], blank["top"], blank["right"], blank["bottom"])
         image = _bounded(pdf[blank["page"] - 1], rect)

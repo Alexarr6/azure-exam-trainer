@@ -28,7 +28,7 @@ export async function readExercise(id: string, stamp: string): Promise<NativeDat
   if (typeof id !== 'string' || !/^[a-z0-9_-]{1,60}$/i.test(id) || typeof stamp !== 'string') return null;
   const row = await prisma.question.findUnique({
     where: { id, ...activeQuestion },
-    select: { updatedAt:true, confidenceReasons:true, questionText:true, document:{select:{filePath:true}} },
+    select: { updatedAt:true, confidenceReasons:true, questionText:true, sourcePage:true, document:{select:{filePath:true}} },
   });
   if (!row || row.updatedAt.toISOString() !== stamp) return null;
   const key = id + ':' + stamp;
@@ -37,10 +37,12 @@ export async function readExercise(id: string, stamp: string): Promise<NativeDat
   if (pending.size >= 2) return null;
   const activity = readingActivity(row.confidenceReasons);
   const windows = readingWindows(row.confidenceReasons);
-  if (!activity && !windows.length) return null;
-  const prompt = savedReading(row.confidenceReasons)?.questionText ?? row.questionText;
+  const reading = savedReading(row.confidenceReasons);
+  const prompt = reading?.questionText ?? row.questionText;
+  const sourcePage = reading?.sourcePage ?? row.sourcePage;
+  if (!activity && !windows.length && !sourcePage) return null;
   const input = {
-    prompt:prompt.slice(0,12000), windows,
+    prompt:prompt.slice(0,12000), windows, sourcePage,
     activity: activity && {kind:activity.kind, blank:activity.blank, cards:activity.cards, slots:activity.slots},
   };
   const task = extract(row.document.filePath,input,key);

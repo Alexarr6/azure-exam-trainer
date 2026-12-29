@@ -119,8 +119,11 @@ export function readProgress(questions: StudyQuestion[], value: string | null) {
   for (const question of questions) {
     const ids = data?.selections?.[question.id];
     if (!Array.isArray(ids)) continue;
-    if (!canGrade(question) && !question.options.length && ids.length <= 512 &&
-        ids.every(id => typeof id === 'string' && /^(?:try-\d|word-\d{1,2}-\d{1,4})?$/.test(id))) {
+    const review = !canGrade(question);
+    const draft = ids.length === 1 && typeof ids[0] === 'string' && ids[0].startsWith('draft:') && ids[0].length <= 1206;
+    if (review && (!ids.length || (question.options.length < 2 && draft) ||
+        (!question.options.length && ids.length <= 512 &&
+         ids.every(id => typeof id === 'string' && /^(?:try-\d|word-\d{1,2}-\d{1,4})?$/.test(id))))) {
       attempts[question.id] = {selected:ids,outcome:'review'};
       continue;
     }
@@ -155,6 +158,7 @@ export function reviewMessage(question: StudyQuestion) {
     return 'Otro PDF de la biblioteca da una solución distinta para el mismo enunciado y las mismas opciones.';
   }
   if (flags.includes('ambiguous-copy')) return 'Varias preguntas comparten esta imagen y parte del enunciado. Revisa el contexto del PDF.';
+  if (flags.includes('context-overflow')) return 'El caso ocupa varias páginas. Consulta las que faltan en «Original» antes de responder.';
   if (flags.includes('region-ocr')) return 'Opciones recuperadas por OCR. Contrasta el texto y la clave antes de confirmar.';
   if (flags.includes('superseded')) return 'Se ha comprobado otra solución con una referencia. Consulta la corrección del banco.';
   if (question.activity && !question.activity.keys.length) {
