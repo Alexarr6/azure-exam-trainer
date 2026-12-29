@@ -333,3 +333,145 @@ def test_preview_reconciles_serialized_page_edges_without_permitting_overflow(tm
     for width, height in ((431, 640), (430, 640.000001), (430.000001, 640), (430, float("inf"))):
         with pytest.raises(ValueError):
             study.preview(str(path), 1, 0, height, 0, width)
+
+
+@pytest.mark.parametrize("heading", ["Question 8 (continued)", "Pregunta 8 - continuación", "Q8"])
+def test_split_list_can_continue_under_the_same_number_on_the_next_page(tmp_path, heading):
+    path = paper(
+        tmp_path,
+        [
+            [(550, "Question 8\nWhich path reaches the sea?\nA. Road")],
+            [
+                (
+                    36,
+                    heading
+                    + "\nB. River\nAnswer: B\nQuestion 9\nWhich one?\nA. Sand\nB. Snow\nAnswer: A",
+                )
+            ],
+        ],
+    )
+    first, following = parse(path)
+    assert [o["text"] for o in first["options"]] == ["Road", "River"]
+    assert first["finalAnswer"] == "B" and first["sourcePage"] == 1
+    assert following["finalAnswer"] == "A" and following["sourcePage"] == 2
+
+
+def test_repeated_number_with_a_new_prompt_remains_a_different_question(tmp_path):
+    path = paper(
+        tmp_path,
+        [
+            [(520, "Question 7\nWhich path reaches the sea?\nA. Road\nB. River")],
+            [(38, "Question 7\nWhich looks white?\nA. Snow\nB. Soil\nAnswer: A")],
+        ],
+    )
+    first, next_item = parse(path)
+    assert not first["finalAnswer"] and next_item["finalAnswer"] == "A"
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "What can you do to configure the",
+        "Which corner is highest?\nA. Northeast",
+        "Pick the correct entry.\nA. East\nB.",
+        "Which corner is highest?\nA. East\nB. West\nC.",
+        "HOTSPOT - Select an answer in the answer area.",
+    ],
+)
+def test_discards_only_unfinished_tail_and_keeps_counts_consistent(tmp_path, ending):
+    path = paper(
+        tmp_path,
+        [
+            [
+                (40, "Question 1\nChoose a direction.\nA. East\nB. West\nAnswer: B"),
+                (485, "Question 2\n" + ending),
+            ]
+        ],
+    )
+    result = study.parse(str(path))
+    assert len(result["questions"]) == result["metrics"]["questionCount"] == 1
+    assert result["metrics"]["lowConfidenceCount"] == 0
+    assert "Discarded incomplete fragments: 1" in result["metrics"]["warnings"]
+    assert not any("question 2 has no options" in w for w in result["metrics"]["warnings"])
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "What conditions can produce snow?",
+        "Explain how the water reaches the sea.",
+        "What color is it?\nA. Blue\nB. Black",
+        "What color is it?\nA. Blue\nB. Black\nAnswer: C",
+    ],
+)
+def test_keeps_complete_ungraded_tail_even_when_no_solution_can_be_verified(tmp_path, ending):
+    path = paper(tmp_path, [[(510, "Question 5\n" + ending)]])
+    [item] = parse(path)
+    assert item["needsReview"]
+
+
+def test_terminal_blank_control_without_solution_is_still_practicable(tmp_path):
+    from test_graphics import sheet
+
+    path = paper(
+        tmp_path,
+        [
+            [(530, "Question 12\nHOTSPOT - Select a column for each statement.")],
+            [(26, sheet().tobytes())],
+        ],
+    )
+    [item] = parse(path)
+    assert item["activity"]["kind"] == "grid"
+    assert item["needsReview"] and not item["activity"]["keys"]
+
+
+def test_fourth_page_form_follows_context_and_stops_before_the_next_exercise(tmp_path):
+    from test_graphics import sheet
+
+    path = paper(
+        tmp_path,
+        [
+            [(520, "Question 5\nHOTSPOT - Select a column for each statement.")],
+            [(54, "Part 1"), (90, image())],
+            [(60, "Part 2"), (90, image())],
+            [
+                (20, sheet().tobytes()),
+                (158, "Answer:"),
+                (200, sheet([[0], [1], [0]]).tobytes()),
+                (340, "Question 6\nWhich?\nA. East\nB. South\nAnswer: B"),
+            ],
+        ],
+    )
+    first, next_item = parse(path)
+    assert first["activity"]["blank"]["page"] == 4
+    assert first["activity"]["keys"] == [0, 1, 0]
+    assert [r["page"] for r in first["regions"]] == [1, 2, 3]
+    assert next_item["finalAnswer"] == "B"
+
+
+@pytest.mark.parametrize("digital", [False, True])
+def test_full_page_backing_does_not_replace_inner_controls(tmp_path, digital):
+    from test_graphics import sheet
+
+    path = tmp_path / "nested.pdf"
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=430, height=640)
+        page.insert_text((30, 561), "Question 5\nHOTSPOT - Select a column for each statement.")
+        page = pdf.new_page(width=430, height=640)
+        page.insert_image(page.rect, stream=image(" ", 640), keep_proportion=False)
+        if digital:
+            page.insert_text(
+                (30, 55), "Use the written report and the table below to decide how to respond."
+            )
+        page.insert_image((40, 420, 391, 596), stream=sheet().tobytes())
+        page = pdf.new_page(width=430, height=640)
+        page.insert_text((30, 58), "Answer:")
+        page.insert_image((40, 90, 391, 266), stream=sheet([[1], [0], [1]]).tobytes())
+        pdf.save(path)
+    [q] = parse(path)
+    assert q["activity"]["blank"]["top"] >= 420
+    assert q["activity"]["kind"] == "grid"
+    if digital or not os.getenv("TESSDATA_PREFIX"):
+        assert q["activity"]["keys"] == [1, 0, 1]
+    else:
+        assert q["needsReview"] and not q["activity"]["keys"]

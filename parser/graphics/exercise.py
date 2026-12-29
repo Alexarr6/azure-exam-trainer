@@ -63,7 +63,19 @@ def _figures(pdf, areas, cache):
             ):
                 continue
             figures.append(Figure(number, rect, info["width"], info["height"]))
-    return sorted(figures, key=lambda figure: (figure.page, figure.rect.y1, -figure.rect.width))
+    if len(figures) > 160:
+        return []
+    visible = [
+        f
+        for f in figures
+        if not any(
+            g.page == f.page
+            and f.rect.contains(g.rect)
+            and f.rect.get_area() > g.rect.get_area() * 1.15
+            for g in figures
+        )
+    ]
+    return sorted(visible, key=lambda figure: (figure.page, figure.rect.y1, -figure.rect.width))
 
 
 def _answer_window(pdf, stop, following):
@@ -151,6 +163,31 @@ def add_exercise(pdf, candidate, q, areas, cache, stop, next_marker, warnings, b
     if prefix and prefix[-1]["page"] == blank.page:
         prefix[-1]["bottom"] = min(prefix[-1]["bottom"], blank.rect.y0)
     prefix = [area for area in prefix if area["bottom"] > area["top"] + 5]
+    if len(prefix) > 3:
+        last = prefix[-1]
+        page = pdf[last["page"] - 1]
+        clip = pymupdf.Rect(0, last["top"], page.rect.width, last["bottom"])
+        if (
+            last["bottom"] <= page.rect.height * 0.1
+            and not page.get_text("words", clip=clip)
+            and not any(
+                f.page == last["page"] and f.rect.intersects(clip) and f != blank for f in figures
+            )
+            and not any(d["rect"].intersects(clip) for d in page.get_drawings())
+        ):
+            prefix.pop()
+        else:
+            warnings.add("context-overflow")
+            q["confidenceReasons"].append(
+                {
+                    "code": "context-overflow",
+                    "message": "Read the full source for additional context",
+                    "severity": "warning",
+                    "pageNumber": blank.page,
+                }
+            )
+            q["needsReview"] = True
+            prefix = prefix[:3]
     if prefix and (
         form["kind"] == "image"
         or len(figures) > 1

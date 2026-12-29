@@ -233,6 +233,46 @@ def _numbered_starts(lines: list[CanonicalBlock]) -> set[int]:
     return starts
 
 
+def _continues(previous, number, body, line, following):
+    """Treat a repeated folio as a continuation only when its content supports the link."""
+    if not number or previous.question_number != number or not previous.blocks:
+        return False
+    if line.page_number != previous.blocks[-1].page_number + 1:
+        return False
+    if previous.multiple_columns or any(
+        re.match(
+            r"^(?:(?:suggested|correct|final)\s+)?(?:answer|respuesta|soluci[oó]n)\s*:",
+            b.text,
+            re.I,
+        )
+        for b in previous.blocks
+    ):
+        return False
+    if body:
+        return bool(
+            re.fullmatch(
+                r"[-–—:\s(\[]*(?:continued|cont[.'’]?d|continuaci[oó]n|contin[uú]a)[.)\]\s:]*",
+                body,
+                re.I,
+            )
+        )
+    if not following or following.page_number != line.page_number:
+        return False
+    labels = [m[1].upper() for b in previous.blocks if (m := OPTION.match(b.text))]
+    if not labels or labels != list("ABCDEFGHIJ"[: len(labels)]):
+        return False
+    next_choice = OPTION.match(following.text)
+    return bool(
+        (next_choice and ord(next_choice[1].upper()) == ord(labels[-1]) + 1)
+        or (
+            len(labels) >= 2
+            and re.match(
+                r"^(?:(?:correct|final)\s+)?(?:answer|respuesta)\s*:", following.text, re.I
+            )
+        )
+    )
+
+
 def segment_question_candidates(
     document: CanonicalDocument,
 ) -> tuple[list[QuestionCandidate], list[str]]:
@@ -280,6 +320,10 @@ def segment_question_candidates(
             marker = (None, line.text)
         if marker:
             number, body = marker
+            if current and _continues(
+                current, number, body, line, lines[index + 1] if index + 1 < len(lines) else None
+            ):
+                continue
             if current:
                 current.boundary = line
             current = QuestionCandidate(line.page_number, [], number, marker=line)

@@ -34,13 +34,14 @@ class Budget:
     graphics: int = 160_000_000
 
 
-def _window(pdf, candidate, stop):
+def _window(pdf, candidate, stop, *, graphical=False):
     """Cover only the interval between a question header and the first boundary."""
     marker = candidate.marker
-    if not marker or not marker.bbox or not stop.bbox:
+    if not marker or not marker.bbox or (stop and not stop.bbox):
         return []
-    first, last = marker.page_number, stop.page_number
-    if not first <= last <= first + 2:
+    first, last = marker.page_number, stop.page_number if stop else len(pdf)
+    limit = 4 if graphical else 3
+    if not first <= last < first + limit:
         return []
     includes_header = bool(candidate.blocks and candidate.blocks[0].block_id == marker.block_id)
     start = marker.bbox.y + (0 if includes_header else marker.bbox.height)
@@ -51,7 +52,7 @@ def _window(pdf, candidate, stop):
         if page.rotation or not (1 < width <= 2000 and 1 < height <= 2000):
             return []
         top = max(0, start - 1) if page_number == first else 0
-        bottom = min(height, stop.bbox.y - 1) if page_number == last else height
+        bottom = min(height, stop.bbox.y - 1) if stop and page_number == last else height
         if bottom > top + 5:
             areas.append({"page": page_number, "top": top, "bottom": bottom})
     return areas
@@ -188,6 +189,28 @@ def _restore(pdf, candidate, q, stop, areas, tessdata, budget):
     )
 
 
+def _answer_boundary(blocks, interactive):
+    for i, block in enumerate(blocks):
+        if not (ANSWER.match(block.text) or re.match(r"^(?:[-=]+>|[→⇒])", block.text)):
+            continue
+        if interactive and i and re.fullmatch(r"answers?|respuestas?", block.text, re.I):
+            before = blocks[i - 1]
+            if (
+                re.fullmatch(
+                    r"(?:options?|opciones|choices|actions|acciones)\s*:?", before.text, re.I
+                )
+                and before.page_number == block.page_number
+                and before.bbox
+                and block.bbox
+                and abs(before.bbox.y - block.bbox.y) <= max(before.bbox.height, block.bbox.height)
+                and before.bbox.x + before.bbox.width < block.bbox.x
+                and any(SOLUTION.match(b.text) for b in blocks[i + 1 :])
+            ):
+                continue
+        return block
+    return None
+
+
 def _enrich(pdf, candidate, q, cache, tessdata, budget, next_marker):
     warnings = {reason["code"] for reason in q["confidenceReasons"] if reason["severity"] != "info"}
     if candidate.multiple_columns:
@@ -197,17 +220,20 @@ def _enrich(pdf, candidate, q, cache, tessdata, budget, next_marker):
     if not visual and warnings and not options_missing and warnings != {"final-answer-missing"}:
         return
     blocks = candidate.blocks
-    stop = next(
-        (b for b in blocks if ANSWER.match(b.text) or re.match(r"^(?:[-=]+>|[→⇒])", b.text)), None
-    )
-    if options_missing and INTERACTIVE.search(q["questionText"]) and not q["finalAnswer"]:
-        boundary = stop or next_marker
-        if boundary and boundary.bbox:
-            windows = _window(pdf, candidate, boundary)
-            if windows and add_exercise(
-                pdf, candidate, q, windows, cache, stop, next_marker, warnings, budget
-            ):
-                return
+    interactive = options_missing and INTERACTIVE.search(q["questionText"]) and not q["finalAnswer"]
+    stop = _answer_boundary(blocks, interactive)
+    if interactive:
+        before = blocks[: blocks.index(stop)] if stop else blocks
+        if any(
+            SOLUTION.search(b.text) or re.match(r"^(?:explanation|explicación)\s*:", b.text, re.I)
+            for b in before
+        ):
+            return
+        windows = _window(pdf, candidate, stop or next_marker, graphical=True)
+        if windows and add_exercise(
+            pdf, candidate, q, windows, cache, stop, next_marker, warnings, budget
+        ):
+            return
     if not visual and options_missing:
         if stop and stop.bbox and warnings <= {"options-missing", "final-answer-unmapped"}:
             _restore(pdf, candidate, q, stop, _window(pdf, candidate, stop), tessdata, budget)
@@ -249,15 +275,65 @@ def _enrich(pdf, candidate, q, cache, tessdata, budget, next_marker):
     q["needsReview"] = False
 
 
+def _cut_off(candidate, q, pdf):
+    """Discard clear end-of-file fragments while retaining open questions and missing keys."""
+    if candidate.boundary or candidate.multiple_columns or not candidate.blocks:
+        return False
+    if (
+        q.get("activity")
+        or q.get("regions")
+        or q["finalAnswer"]
+        or q.get("explanation")
+        or q.get("references")
+    ):
+        return False
+    if candidate.answer_keys or _answer_boundary(candidate.blocks, False):
+        return False
+    last = candidate.blocks[-1]
+    if last.page_number != len(pdf) or not last.bbox:
+        return False
+    page = pdf[-1]
+    if any(
+        pymupdf.Rect(item["bbox"]).y1 > last.bbox.y + last.bbox.height
+        for item in page.get_image_info()
+    ):
+        return False
+    if any(d["rect"].y1 > last.bbox.y + last.bbox.height for d in page.get_drawings()):
+        return False
+    if q["options"]:
+        return len(q["options"]) == 1 or not q["options"][-1]["text"].strip()
+    stem = q["questionText"].strip()
+    if stem.endswith("?"):
+        return False
+    return bool(
+        re.search(
+            r"\b(?:the|an?|and|or|of|to|in|which|that|for|with|your|el|la|los|las|un[oa]?|de|para|que|con|y|o)\s*$|[,(/-]$",
+            stem,
+            re.I,
+        )
+        or (
+            INTERACTIVE.search(stem)
+            and re.search(
+                r"\b(?:answer area|hot area|select and place|área de respuesta)\s*[.:]?$",
+                stem,
+                re.I,
+            )
+        )
+    )
+
+
 def enrich_questions(path, sources, payload):
     questions = payload["questions"]
     budget = Budget()
     images = {}
     tessdata = os.getenv("TESSDATA_PREFIX")
+    discarded = []
     with pymupdf.open(path) as pdf:
         for source, q in zip(sources, questions, strict=True):
             try:
                 _enrich(pdf, source, q, images, tessdata, budget, source.boundary)
+                if _cut_off(source, q, pdf):
+                    discarded.append(q)
             except (RuntimeError, ValueError, OverflowError, pymupdf.mupdf.FzErrorBase):
                 payload["metrics"]["warnings"].append(
                     f"Page {source.page_number}: source recovery unavailable"
@@ -265,8 +341,12 @@ def enrich_questions(path, sources, payload):
     resolved = {
         f"Page {q['sourcePage']}: question {q['sourceOrdinal']} has no options"
         for q in questions
-        if q["options"]
+        if q["options"] or q in discarded
     }
+    if discarded:
+        questions[:] = [q for q in questions if q not in discarded]
+        payload["metrics"]["warnings"].append(f"Discarded incomplete fragments: {len(discarded)}")
+    payload["metrics"]["questionCount"] = len(questions)
     payload["metrics"]["warnings"] = [
         w for w in payload["metrics"]["warnings"] if w not in resolved
     ]
