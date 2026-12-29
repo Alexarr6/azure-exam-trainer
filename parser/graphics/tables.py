@@ -124,13 +124,61 @@ def _vectors(page, clip, interactive):
     return values, grid, boxes
 
 
+def _paper(drawing):
+    return (
+        drawing["type"] == "f"
+        and drawing["fill"]
+        and min(drawing["fill"]) >= 0.99
+        and len(drawing["items"]) == 1
+        and drawing["items"][0][0] == "re"
+    )
+
+
+def _only_background(page, clip, prompt, figures, backing):
+    """Hide a backing scan only if the entire visible foreground is already represented."""
+    if (clip.width + 2) * (clip.height + 2) > MAX_PIXELS:
+        return False
+    words = page.get_text("words", clip=clip)
+    if len(words) > 1600:
+        return False
+    visible = [word for word in words if clip.y0 <= (word[1] + word[3]) / 2 <= clip.y1]
+    if "".join(w[4] for w in visible).casefold() not in "".join(prompt.split()).casefold():
+        return False
+    pix = page.get_pixmap(clip=clip, colorspace=pymupdf.csGRAY, annots=False)
+    sample = bytearray(pix.samples)
+    boxes = [pymupdf.Rect(w[:4]) for w in words] + [f.rect for f in figures]
+    for box in boxes:
+        rect = (box + (-1, -1, 1, 1)).irect & pix.irect
+        if rect.is_empty:
+            continue
+        white = b"\xff" * rect.width
+        for y in range(rect.y0, rect.y1):
+            start = (y - pix.y) * pix.width + rect.x0 - pix.x
+            sample[start : start + rect.width] = white
+    if re.search(rb"[\x00-\xaf]", sample):
+        return False
+    for rect in backing:
+        if rect.width < clip.width * 0.75:
+            continue
+        for offset in range(4):
+            for edge in (rect.irect.x0 + offset, rect.irect.x1 - 1 - offset):
+                column = edge - pix.x
+                if 0 <= column < pix.width:
+                    sample[column :: pix.width] = b"\xff" * pix.height
+    return len(re.findall(rb"[\x00-\xe0]", sample)) < 4
+
+
 def read_window(pdf, area, prompt, interactive):
     page = pdf[area["page"] - 1]
     clip = pymupdf.Rect(0, area["top"], page.rect.width, area["bottom"])
     if page.rotation or not page.rect.contains(clip):
         return [], None, True
     figures = _figures(pdf, [area], {})
-    drawings = [d for d in page.get_drawings() if not (d["rect"] + (-1, -1, 1, 1) & clip).is_empty]
+    drawings = [
+        d
+        for d in page.get_drawings()
+        if not _paper(d) and not (d["rect"] + (-1, -1, 1, 1) & clip).is_empty
+    ]
     if len(figures) > 6 or len(drawings) > 500:
         return [], None, True
     tables = []
@@ -145,7 +193,8 @@ def read_window(pdf, area, prompt, interactive):
         words = page.get_text("words", clip=clip)
         tables = borderless(words)
         if not tables and words:
-            compact = "".join(w[4] for w in words).casefold()
+            visible = [w for w in words if clip.y0 <= (w[1] + w[3]) / 2 <= clip.y1]
+            compact = "".join(w[4] for w in visible).casefold()
             keep = compact not in "".join(prompt.split()).casefold()
     for figure in figures:
         if len(tables) >= 6:
@@ -155,11 +204,13 @@ def read_window(pdf, area, prompt, interactive):
             tables.append(table)
         else:
             keep = True
-    if (
-        not tables
-        and not form
-        and not keep
-        and any(clip.intersects(item["bbox"]) for item in page.get_image_info())
-    ):
-        keep = True
+    if not drawings and not keep:
+        backing = [
+            pymupdf.Rect(item["bbox"])
+            for item in page.get_image_info()
+            if clip.intersects(item["bbox"])
+            and not any(f.rect.contains(pymupdf.Rect(item["bbox"])) for f in figures)
+        ]
+        if backing:
+            keep = len(backing) > 8 or not _only_background(page, clip, prompt, figures, backing)
     return tables, form, keep

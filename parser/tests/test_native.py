@@ -303,3 +303,24 @@ def test_a_dropdown_arrow_is_not_a_label():
         blank = Raster(page.get_pixmap())
         cells = _bands(blank, Box(4, 4, 105, 200))
         assert len(cells) == 4 and cells[0].top > 43
+
+
+@pytest.mark.parametrize(
+    "diagram,extra_text,expected", [(False, False, []), (True, False, [1]), (False, True, [1])]
+)
+def test_backing_scan_only_disappears_when_all_visible_content_is_represented(
+    diagram, extra_text, expected
+):
+    prompt = "HOTSPOT - Pick the object on the map."
+    with pymupdf.open() as background, pymupdf.open() as pdf:
+        layer = background.new_page(width=400, height=560)
+        if diagram:
+            layer.draw_circle((170, 165), 40, color=(0.80, 0.8, 0.8), width=4)
+        page = pdf.new_page(width=400, height=560)
+        page.draw_rect(page.rect, color=None, fill=(1, 1, 1))
+        page.insert_image(page.rect, pixmap=layer.get_pixmap())
+        page.insert_text((32, 68), prompt)
+        if extra_text:
+            page.insert_text((32, 90), "The north star means the bank is closed.")
+        data = describe(pdf, {"prompt": prompt, "windows": [{"page": 1, "top": 47, "bottom": 308}]})
+        assert data["remaining"] == expected
