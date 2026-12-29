@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { Icon } from '@/components/ui';
 import { place, type Exercise } from '@/lib/native';
 import { optionLabel } from '@/lib/review';
@@ -32,7 +32,9 @@ export function Placements(props: ExerciseProps) {
   const [over,setOver] = useState(-1);
   const [announcement,setAnnouncement] = useState('');
   const [showLists,setShowLists] = useState(false);
-  const dragged = useRef('');
+  const drag = useRef<{pointer:number; x:number; y:number; moved:boolean} | null>(null);
+  const ignoreClick = useRef(false);
+  const [preview,setPreview] = useState<{x:number;y:number;name:string}>();
   const board = useRef<HTMLFieldSetElement>(null);
   const info = useId();
   const choices = form.choices[0];
@@ -49,15 +51,38 @@ export function Placements(props: ExerciseProps) {
     setAnnouncement(form.rows[index] + ' · ' + (text(id) || 'Sin asignar'));
   }
 
-  function target(event:PointerEvent) {
-    const node = document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-destination]');
+  function target(x:number,y:number) {
+    const node = document.elementFromPoint(x,y)?.closest('[data-destination]');
     return node && board.current?.contains(node) ? Number(node.getAttribute('data-destination')) : -1;
   }
 
   function finish() {
+    drag.current = null;
+    setPreview(undefined);
     setOver(-1);
-    dragged.current = '';
   }
+
+  function move(event:PointerEvent<HTMLButtonElement>,id:string) {
+    const start = drag.current;
+    if (!start || start.pointer !== event.pointerId) return;
+    const {clientX:x,clientY:y} = event;
+    if (!start.moved && Math.hypot(x-start.x,y-start.y) < 6) return;
+    start.moved = true;
+    setOver(target(x,y));
+    setPreview({x,y,name:text(id)});
+  }
+
+  useEffect(()=>{
+    if (!preview) return;
+    const {x,y}=preview;
+    const speed = y < 62 ? -10 : y > window.innerHeight-62 ? 10 : 0;
+    if (!speed) return;
+    const timer=window.setInterval(()=>{
+      window.scrollBy(0,speed);
+      setOver(target(x,y));
+    },20);
+    return ()=>window.clearInterval(timer);
+  },[preview]);
 
   return <fieldset className="placement-board" ref={board} disabled={reveal}
     onKeyDown={e => { if (e.key === 'Escape') { setActive(''); finish(); }}}>
@@ -70,29 +95,32 @@ export function Placements(props: ExerciseProps) {
           const id = form.ids[i];
           const used = selected.includes(id);
           return <button type="button" className={'study-card' + (used ? ' used' : '')} key={id}
-            aria-pressed={active===id} aria-describedby={info} draggable
-            onDragStart={e=>{
-              dragged.current=id;
-              e.dataTransfer.setData('text/plain',id);
-              e.dataTransfer.effectAllowed='move';
-              setActive(id);
+            aria-pressed={active===id} aria-describedby={info} draggable={false}
+            onPointerDown={e=>{
+              if (!e.isPrimary || e.button !== 0 || drag.current) return;
+              ignoreClick.current = false;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              drag.current = {pointer:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
             }}
-            onDragEnd={finish}
-            onClick={()=>{setActive(active===id?'':id); setAnnouncement('');}}>
-            <span className="grip" aria-hidden="true"
-              onPointerDown={e=>{
-                if (e.pointerType === 'mouse') return;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                dragged.current=id;
-              }}
-              onPointerMove={e=>{ if (e.currentTarget.hasPointerCapture(e.pointerId)) setOver(target(e)); }}
-              onPointerUp={e=>{
-                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                const at=target(e);
-                if (at>=0) {e.preventDefault();assign(at,id);}
-                finish();
-              }}
-              onPointerCancel={finish}>⠿</span>
+            onPointerMove={e=>move(e,id)}
+            onPointerUp={e=>{
+              const start=drag.current;
+              if (!start || start.pointer !== e.pointerId) return;
+              const at=target(e.clientX,e.clientY);
+              ignoreClick.current=start.moved || at >= 0;
+              if (at >= 0) assign(at,id);
+              finish();
+            }}
+            onLostPointerCapture={finish}
+            onPointerCancel={finish}
+            onClick={e=>{
+              if (!e.detail || !ignoreClick.current) {
+                setActive(active===id?'':id);
+                setAnnouncement('');
+              }
+              ignoreClick.current=false;
+            }}>
+            <span className="grip" aria-hidden="true">⠿</span>
             <span><b>{optionLabel(i)}</b> {caption}</span>
             {used && <span className="used-badge"><Icon name="check" size={16}/><span className="visually-hidden">En uso</span></span>}
           </button>;
@@ -102,14 +130,7 @@ export function Placements(props: ExerciseProps) {
         {form.rows.map((row,i)=>{
           const id=selected[i];
           const value=text(id);
-          return <div key={i} data-destination={i} className={'destination-box' + (over===i?' over':'') + (value?' full':'')}
-            onDragOver={e=>{if (!reveal && dragged.current) {e.preventDefault();setOver(i);}}}
-            onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(-1);}}
-            onDrop={e=>{
-              e.preventDefault();
-              if (dragged.current && dragged.current===e.dataTransfer.getData('text/plain')) assign(i,dragged.current);
-              finish();
-            }}>
+          return <div key={i} data-destination={i} className={'destination-box' + (over===i?' over':'') + (value?' full':'')}>
             <div className="slot-main">
               <button type="button" className="slot-target" aria-label={row + ' · ' + (value || 'Sin asignar')}
                 onClick={()=>{
@@ -129,6 +150,7 @@ export function Placements(props: ExerciseProps) {
         })}
       </div>
     </div>
+    {preview && <span aria-hidden="true" className="drag-preview" style={{left:preview.x,top:preview.y}}>{preview.name}</span>}
     {!reveal && <>
       <p className="exercise-hint board-status" role="status">{active ? 'Seleccionada · ' + text(active) : announcement}</p>
       <button type="button" className="text-button" aria-expanded={showLists} onClick={()=>setShowLists(!showLists)}>

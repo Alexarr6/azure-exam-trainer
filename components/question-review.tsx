@@ -31,6 +31,8 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   const graded = canGrade(question);
   const multiple = question.options.filter(item => item.isCorrect).length > 1;
   const format = questionFormat(question);
+  const title = format==='exhibit' && reader.data?.tables.length && !reader.data.remaining.length
+    ? 'Test con tabla' : formatNames[format];
   const feedback = answer?.outcome;
   const reveal = !!answer;
   const source = question.sourcePage;
@@ -54,7 +56,7 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   return (
     <article className="question" aria-label={`Pregunta ${question.sourceOrdinal}`}>
       <div className="q-meta">
-        <span className="kicker">Pregunta {question.sourceOrdinal}{format !== 'choice' && ' · ' + formatNames[format]}</span>
+        <span className="kicker">Pregunta {question.sourceOrdinal}{format !== 'choice' && ' · ' + title}</span>
         {source && pages > 0 && <SourceViewer id={documentId} page={source} total={pages} />}
       </div>
       {question.documentTitle && practice && <p className="origin">{question.documentTitle}</p>}
