@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+
+import pymupdf
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from graphics.native import describe, read_form
+from graphics.cards import cards
+from graphics.grid import matrix
+from graphics.menu import menus
+from graphics.raster import Raster
+from test_graphics import board, lists, sheet
+from test_study_regions import image, paper
+
+ocr = pytest.mark.skipif(not os.getenv("TESSDATA_PREFIX"), reason="Local OCR data unavailable")
+
+
+@ocr
+@pytest.mark.parametrize("scale", [1, 1.5])
+def test_native_grid_reads_real_headers_and_keeps_each_statement(scale):
+    blank = Raster(sheet(scale=scale))
+    layout = read_form(blank, matrix(blank, None), "")
+    assert layout["kind"] == "grid"
+    assert layout["choices"] == [["High", "Low"]]
+    assert len(layout["rows"]) == 3
+    assert "ferry" in layout["rows"][0]
+    assert "storm" in layout["rows"][1]
+    assert "tickets" in layout["rows"][2]
+
+
+@ocr
+def test_lists_keep_different_words_for_each_field():
+    blank = Raster(lists(lengths=(2, 4)))
+    layout = read_form(blank, menus(blank, None), "")
+    assert layout["kind"] == "menu"
+    assert layout["rows"] == ["Category 1", "Category 2"]
+    assert layout["choices"] == [["Tundra", "Wetland"], ["Tundra", "Wetland", "Forest", "Ocean"]]
+
+
+@ocr
+def test_card_reader_separates_draggable_choices_and_destinations():
+    blank = Raster(board())
+    layout = read_form(blank, cards(blank, None, "Place in order."), "")
+    assert layout["kind"] == "sequence"
+    assert layout["choices"] == [["Pluto", "Iceland", "The Atlantic Ocean", "North"]]
+    assert len(layout["rows"]) == 3
+
+
+@ocr
+def test_extracts_only_the_image_table_without_repeating_the_surrounding_prompt(tmp_path):
+    path = paper(tmp_path, [[(30, "Compare the rows."), (65, image()), (200, "Which is taller?")]])
+    with pymupdf.open(path) as pdf:
+        result = describe(pdf, {"windows": [{"page": 1, "top": 8, "bottom": 209}]})
+    assert result["tables"] == [[["Fjord", "15"], ["Plateau", "26"]]]
+    assert result["remaining"] == []
+
+
+def test_a_failed_or_disabled_ocr_never_makes_an_empty_set_look_answerable(monkeypatch):
+    monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
+    blank = Raster(sheet())
+    assert read_form(blank, matrix(blank, None), "") is None

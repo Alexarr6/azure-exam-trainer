@@ -8,11 +8,12 @@ from statistics import median
 from .raster import Box, Raster, similar
 
 
-def _frames(image, soft=False):
+def _frames(image, soft=False, *, minimum_width=0.12, pale=235):
     found = []
-    threshold = 235 if soft else 205
-    for rect in image.connected(re.compile(rb"[\x00-\xeb]+")) if soft else image.components:
-        if rect.w < max(24, image.w * 0.12) or rect.h < 18:
+    threshold = pale if soft else 205
+    pattern = re.compile(rf"[\x00-\x{threshold:02x}]+".encode("ascii"))
+    for rect in image.connected(pattern) if soft else image.components:
+        if rect.w < max(24, image.w * minimum_width) or rect.h < 18:
             continue
         band = min(7, max(2, round(rect.h * 0.055)))
         edges = [Box(rect.left, y, rect.right, y + band) for y in (rect.top, rect.bottom - band)]

@@ -69,7 +69,16 @@ def parse(path: str):
 def main():
     pymupdf.TOOLS.mupdf_display_errors(False)
     pymupdf.TOOLS.mupdf_display_warnings(False)
-    if len(sys.argv) in (5, 7):
+    if len(sys.argv) == 3 and sys.argv[2] == "--native":
+        bootstrap_parser_pythonpath()
+        from graphics.native import describe
+
+        request = json.loads(sys.stdin.buffer.read(131072))
+        with pymupdf.open(sys.argv[1]) as pdf:
+            if not pdf.is_pdf or pdf.needs_pass:
+                raise ValueError("Invalid source document")
+            print(json.dumps(describe(pdf, request), ensure_ascii=False))
+    elif len(sys.argv) in (5, 7):
         sys.stdout.buffer.write(preview(sys.argv[1], int(sys.argv[2]), *map(float, sys.argv[3:])))
     elif len(sys.argv) == 3:
         sys.stdout.buffer.write(preview(sys.argv[1], int(sys.argv[2])))
