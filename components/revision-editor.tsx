@@ -6,20 +6,24 @@ import { destinationName, formKind, optionName, type Zone } from '@/lib/activity
 import { saveReview } from '@/app/documents/edit';
 import { contrastLocally } from '@/lib/local-assistant';
 import { correctionSchema, officialLink, optionLabel, type Correction } from '@/lib/review';
+import type { Exercise } from '@/lib/native';
 import type { StudyQuestion } from '@/lib/study';
 
 function entries(text: string) {
   return text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 }
 
-export function RevisionEditor({ question }: { question: StudyQuestion }) {
+export function RevisionEditor({ question,exercise }: { question: StudyQuestion; exercise?:Exercise }) {
   const revision = question.revision;
   const activity = question.activity;
-  const [kind, setKind] = useState<Correction['kind']>(revision?.kind ?? (activity ? formKind(activity) : 'choice'));
+  const nativeOptions = exercise?.choices.length === 1 ? exercise.choices[0] : undefined;
+  const nativeKind = exercise?.kind === 'grid' ? 'table' : exercise?.kind === 'match' ? 'match' :
+    exercise?.kind === 'sequence' && exercise.rows.length === nativeOptions?.length ? 'order' : undefined;
+  const [kind, setKind] = useState<Correction['kind']>(revision?.kind ?? nativeKind ?? (activity ? formKind(activity) : 'choice'));
   const [zones,setZones] = useState<Zone[]>(revision?.zones ?? []);
   const [prompt, setPrompt] = useState(question.questionText);
-  const [choices, setChoices] = useState(question.options.map((o,i) => !revision && activity ? optionName(activity,i) : o.text).join('\n'));
-  const [tasks, setTasks] = useState(revision?.rows.join('\n') ?? activity?.slots.map((_,i) => destinationName(activity,i)).join('\n') ?? '');
+  const [choices, setChoices] = useState((nativeOptions ?? question.options.map((o,i) => !revision && activity ? optionName(activity,i) : o.text)).join('\n'));
+  const [tasks, setTasks] = useState(revision?.rows.join('\n') ?? (exercise?.kind !== 'words' ? exercise?.rows.join('\n') : undefined) ?? activity?.slots.map((_,i) => destinationName(activity,i)).join('\n') ?? '');
   const [evidence, setEvidence] = useState(revision?.evidence ?? '');
   const [url, setUrl] = useState(revision?.url ?? '');
   const [message, setMessage] = useState('');
@@ -83,7 +87,7 @@ export function RevisionEditor({ question }: { question: StudyQuestion }) {
         <label>Tipo de ejercicio
           <select value={kind} onChange={e => setKind(e.target.value as Correction['kind'])}>
             <option value="choice">Test de una o varias respuestas</option>
-            <option value="table">Tabla con desplegables</option>
+            <option value="table">Tabla de opciones</option>
             <option value="match">Emparejar elementos</option>
             <option value="order">Ordenar pasos</option>
             {activity && <option value="zones">Hotspot · zonas de imagen</option>}

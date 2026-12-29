@@ -1,57 +1,146 @@
 'use client';
 
-import { useState } from 'react';
-import type { StudyQuestion } from '@/lib/study';
+import { useId, useRef, useState, type PointerEvent } from 'react';
+import { Icon } from '@/components/ui';
+import { place, type Exercise } from '@/lib/native';
+import { optionLabel } from '@/lib/review';
 
-type Props = {
-  question: StudyQuestion;
+export type ExerciseProps = {
+  form: Exercise;
   selected: string[];
   reveal: boolean;
   onSelect: (ids: string[]) => void;
+  solution?: string[];
 };
 
-export function Placements({ question, selected, reveal, onSelect }: Props) {
-  const [active, setActive] = useState('');
-  const form = question.revision!;
-  const transferable = form.kind !== 'table';
+export function Result({ selected, solution, form, index }: Omit<ExerciseProps,'reveal'|'onSelect'> & {index:number}) {
+  if (!solution) return null;
+  const chosen = selected[index];
+  const unordered = form.kind === 'subset';
+  const right = chosen && (unordered ? solution.includes(chosen) : chosen === solution[index]);
+  const choices = form.choices[form.kind === 'menu' ? index : 0];
+  const expected = choices[form.ids.indexOf(solution[index])];
+  return <span className={'row-result ' + (right ? 'good' : 'warm')}>
+    <Icon name={right ? 'check' : 'close'} size={15}/>
+    {right ? 'Correcta' : unordered ? 'Revisa la selección' : 'Respuesta correcta · ' + expected}
+  </span>;
+}
 
-  function place(index: number, id: string) {
-    if (reveal || (id && !question.options.some(o => o.id === id))) return;
-    const next = form.rows.map((_, i) => selected[i] || '');
-    if (form.kind === 'order' && id) {
-      const previous = next.indexOf(id);
-      if (previous !== -1) next[previous] = next[index];
-    }
-    next[index] = id;
+export function Placements(props: ExerciseProps) {
+  const {form,selected,reveal,onSelect} = props;
+  const [active,setActive] = useState('');
+  const [over,setOver] = useState(-1);
+  const [announcement,setAnnouncement] = useState('');
+  const [showLists,setShowLists] = useState(false);
+  const dragged = useRef('');
+  const board = useRef<HTMLFieldSetElement>(null);
+  const info = useId();
+  const choices = form.choices[0];
+  const multiple = form.kind === 'match';
+  const text = (id:string) => choices[form.ids.indexOf(id)];
+
+  function assign(index:number,id:string) {
+    if (reveal) return;
+    const updated = place(form,selected,index,id);
+    if (updated === selected) return;
+    onSelect(updated);
+    setOver(-1);
     setActive('');
-    onSelect(next);
+    setAnnouncement(form.rows[index] + ' · ' + (text(id) || 'Sin asignar'));
   }
-  return <fieldset className="placements" disabled={reveal}>
-    <legend>{!transferable ? 'Elige una opción por fila' : 'Arrastra las opciones o usa los desplegables'}</legend>
-    {transferable && !reveal && <div className="tokens">
-      {question.options.map(o => <button key={o.id} type="button" className="token" aria-pressed={active===o.id}
-        draggable onDragStart={e => e.dataTransfer.setData('text/plain', o.id)}
-        onClick={() => setActive(active === o.id ? '' : o.id)}>{o.label} · {o.text}</button>)}
-    </div>}
-    {form.rows.map((row, i) => {
-      const expected = question.options.find(o => o.label === form.keys[i]);
-      const right = selected[i] === expected?.id;
-      return <div key={i} className="destination" onDragOver={e=>e.preventDefault()} onDrop={e=>{
-        e.preventDefault();
-        const value = e.dataTransfer.getData('text/plain');
-        if (value) place(i,value);
-      }}>
-        <label>{row}
-          <select value={selected[i] ?? ''} onChange={e=>place(i,e.target.value)}>
-            <option value="">Elegir</option>
-            {question.options.map(o => <option key={o.id} value={o.id}>{o.label} · {o.text}</option>)}
+
+  function target(event:PointerEvent) {
+    const node = document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-destination]');
+    return node && board.current?.contains(node) ? Number(node.getAttribute('data-destination')) : -1;
+  }
+
+  function finish() {
+    setOver(-1);
+    dragged.current = '';
+  }
+
+  return <fieldset className="placement-board" ref={board} disabled={reveal}
+    onKeyDown={e => { if (e.key === 'Escape') { setActive(''); finish(); }}}>
+    <legend>{form.kind === 'sequence' ? 'Ordena los pasos' : multiple ? 'Empareja las tarjetas' : 'Elige las tarjetas'}</legend>
+    {!reveal && <p className="exercise-hint" id={info}>Arrastra una tarjeta o selecciónala y toca su destino.
+      {multiple ? ' Puedes repetir una tarjeta.' : form.kind === 'subset' ? ' El orden es libre.' : ' Puedes cambiar el orden.'}</p>}
+    <div className={'board-columns' + (reveal ? ' checked' : '')}>
+      {!reveal && <div className="deck" role="group" aria-label="Tarjetas disponibles">
+        {choices.map((caption,i) => {
+          const id = form.ids[i];
+          const used = selected.includes(id);
+          return <button type="button" className={'study-card' + (used ? ' used' : '')} key={id}
+            aria-pressed={active===id} aria-describedby={info} draggable
+            onDragStart={e=>{
+              dragged.current=id;
+              e.dataTransfer.setData('text/plain',id);
+              e.dataTransfer.effectAllowed='move';
+              setActive(id);
+            }}
+            onDragEnd={finish}
+            onClick={()=>{setActive(active===id?'':id); setAnnouncement('');}}>
+            <span className="grip" aria-hidden="true"
+              onPointerDown={e=>{
+                if (e.pointerType === 'mouse') return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                dragged.current=id;
+              }}
+              onPointerMove={e=>{ if (e.currentTarget.hasPointerCapture(e.pointerId)) setOver(target(e)); }}
+              onPointerUp={e=>{
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const at=target(e);
+                if (at>=0) {e.preventDefault();assign(at,id);}
+                finish();
+              }}
+              onPointerCancel={finish}>⠿</span>
+            <span><b>{optionLabel(i)}</b> {caption}</span>
+            {used && <span className="used-badge"><Icon name="check" size={16}/><span className="visually-hidden">En uso</span></span>}
+          </button>;
+        })}
+      </div>}
+      <div className="destinations" role="group" aria-label="Destinos">
+        {form.rows.map((row,i)=>{
+          const id=selected[i];
+          const value=text(id);
+          return <div key={i} data-destination={i} className={'destination-box' + (over===i?' over':'') + (value?' full':'')}
+            onDragOver={e=>{if (!reveal && dragged.current) {e.preventDefault();setOver(i);}}}
+            onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(-1);}}
+            onDrop={e=>{
+              e.preventDefault();
+              if (dragged.current && dragged.current===e.dataTransfer.getData('text/plain')) assign(i,dragged.current);
+              finish();
+            }}>
+            <div className="slot-main">
+              <button type="button" className="slot-target" aria-label={row + ' · ' + (value || 'Sin asignar')}
+                onClick={()=>{
+                  if (active) assign(i,active);
+                  else if (value) setActive(id);
+                  else setAnnouncement('Selecciona antes una tarjeta.');
+                }}>
+                <span className="slot-title">{row}</span>
+                {value ? <span><b>{optionLabel(form.ids.indexOf(id))}</b> {value}</span>
+                  : <span className="slot-empty">{active ? 'Colocar aquí' : 'Soltar aquí'}</span>}
+              </button>
+              {value && !reveal && <button type="button" className="slot-clear" aria-label={'Vaciar ' + row} onClick={()=>assign(i,'')}>
+                <Icon name="close" size={16}/></button>}
+            </div>
+            <Result {...props} index={i}/>
+          </div>;
+        })}
+      </div>
+    </div>
+    {!reveal && <>
+      <p className="exercise-hint board-status" role="status">{active ? 'Seleccionada · ' + text(active) : announcement}</p>
+      <button type="button" className="text-button" aria-expanded={showLists} onClick={()=>setShowLists(!showLists)}>
+        {showLists ? 'Ocultar listas' : 'Usar listas desplegables'}</button>
+      {showLists && <div className="alternate-selects">
+        {form.rows.map((row,i)=><label key={i}>{row}
+          <select value={selected[i] ?? ''} onChange={e=>assign(i,e.target.value)}>
+            <option value="">Sin asignar</option>
+            {choices.map((choice,j)=><option key={j} value={form.ids[j]}>{optionLabel(j)} · {choice}</option>)}
           </select>
-        </label>
-        {active && <button type="button" className="text-button" onClick={()=>place(i,active)}>Colocar aquí</button>}
-        {reveal && <span className={right ? 'good tag' : 'warm tag'}>
-          {right ? 'Correcta' : 'Solución · ' + expected?.label}
-        </span>}
-      </div>;
-    })}
+        </label>)}
+      </div>}
+    </>}
   </fieldset>;
 }

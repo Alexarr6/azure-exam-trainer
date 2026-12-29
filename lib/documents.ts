@@ -1,5 +1,5 @@
 import { inLibrary } from '@/lib/archive';
-import { DocumentStatus, Prisma } from '@prisma/client';
+import { DocumentStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { prepareQuestionsForPersistence, questionData } from '@/lib/prepared-questions';
 import type { ParseDocumentPayload } from '@/lib/contracts';

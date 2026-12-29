@@ -11,7 +11,7 @@ import { localSource } from '@/lib/storage';
 import { sourceWindows } from '@/lib/review';
 import { studyQuestion, type StudyQuestion } from '@/lib/study';
 
-function savedReading(reasons: unknown) {
+export function savedReading(reasons: unknown) {
   if (!Array.isArray(reasons)) return;
   const entry = reasons.find(r => r?.code === 'local-reading');
   if (entry) return normalizedQuestionSchema.safeParse(entry.reading).data;

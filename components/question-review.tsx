@@ -5,12 +5,13 @@ import { FormattedExamText, LinkifiedText } from '@/components/exam-text';
 import { Icon } from '@/components/ui';
 import Link from 'next/link';
 import { questionFormat, formatNames } from '@/lib/formats';
-import { Figure, GraphicExercise } from '@/components/graphic-exercise';
-import { Placements } from '@/components/placements';
+import { Comparison, Figure, location } from '@/components/graphic-exercise';
+import { DataTables, NativeExercise, useExercise, WordChoices } from '@/components/native-exercise';
+import { nativeExercise } from '@/lib/native';
 import { RevisionEditor } from '@/components/revision-editor';
 import { Excerpts } from '@/components/excerpts';
 import { SourceViewer } from '@/components/source-viewer';
-import { activeGraphic, canGrade, evaluate, responseRows, reviewMessage, type Answer, type StudyQuestion } from '@/lib/study';
+import { canGrade, evaluate, responseRows, reviewMessage, rowKeys, type Answer, type StudyQuestion } from '@/lib/study';
 
 type Props = {
   question: StudyQuestion;
@@ -23,7 +24,8 @@ type Props = {
 
 export function QuestionReview({ question, answer, documentId, pages, practice, onCheck }: Props) {
   const [loaded, setLoaded] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
+  const reader = useExercise(question);
+  const exercise = nativeExercise(question, reader.data?.form);
   const [picked, setPicked] = useState<string[]>([]);
   const selected = answer?.selected ?? picked;
   const graded = canGrade(question);
@@ -32,12 +34,16 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   const feedback = answer?.outcome;
   const reveal = !!answer;
   const source = question.sourcePage;
-  const graphic = activeGraphic(question);
-  const fields = graphic?.slots.length ?? responseRows(question);
+  const fields = responseRows(question);
   const complete = fields ? selected.length === fields && selected.every(Boolean) : !!selected.length;
-  const wait = (!!question.requiredExcerpt && !loaded) || (!!question.activity && !imageLoaded) ||
-    (!!question.activity && !!question.excerptCount && !loaded);
+  const parts = reader.data?.remaining ?? Array.from({length:question.excerptCount ?? 0},(_,i)=>i+1);
+  const wait = reader.waiting || (!!question.requiredExcerpt && !!parts.length && !loaded);
   const validOptions = question.options.length > 1;
+  const solution = graded && reveal && fields ? rowKeys(question).map(key =>
+    question.options.find(o=>o.label===key)?.id ?? '') : undefined;
+  const zones=question.revision?.zones;
+  const unstructured=!validOptions && !exercise && (format==='hotspot' || format==='placement');
+  const pending = reader.waiting && !exercise && !validOptions;
 
   function choose(id: string) {
     if (reveal) return;
@@ -53,16 +59,30 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
       </div>
       {question.documentTitle && practice && <p className="origin">{question.documentTitle}</p>}
       <div className="stem" id="stem"><FormattedExamText text={question.questionText} /></div>
-      {!!question.excerptCount && <Excerpts id={question.id} total={question.excerptCount} onReady={setLoaded} />}
+      {reader.waiting && <p className="exercise-loading" role="status">Preparando datos y opciones…</p>}
+      {reader.failed && <p className="note">No se han podido leer todas las etiquetas.
+        <button type="button" className="text-button" onClick={reader.retry}>Reintentar</button></p>}
+      {reader.data && <DataTables tables={reader.data.tables}/>}
+      {!!parts.length && !reader.waiting && <Excerpts key={parts.join('-')} id={question.id} parts={parts} onReady={setLoaded} />}
       {!graded && <p className="note"><Icon name="info" size={18}/><span><strong>Sin nota.</strong> {reviewMessage(question)}</span></p>}
       {question.conflicts?.length && !practice ? <div className="related">
         {question.conflicts.map((item, index) => <Link key={index} prefetch={false} className="text-button"
           href={'/documents/' + item.id + '?item=' + item.ordinal}>Contrastar con {item.title} · pág. {item.page}</Link>)}
       </div> : null}
-      {question.activity && <GraphicExercise question={question} reveal={reveal} selected={selected}
-        onChoose={choose} onSelect={setPicked} onReady={setImageLoaded} />}
-      {!graphic && (fields ? <Placements question={question} selected={selected} reveal={reveal} onSelect={setPicked} /> : validOptions && (
-        <fieldset className="options" aria-describedby="stem" disabled={reveal || wait}>
+      {zones && <Figure id={question.id}>{zones.map((zone,i)=>{
+        const option=question.options[i];
+        return <button key={i} style={location(zone)} type="button" className="area custom-zone"
+          disabled={reveal} aria-pressed={selected.includes(option.id)} onClick={() => choose(option.id)}
+          aria-label={'Zona '+option.label}>{option.label}</button>;
+      })}</Figure>}
+      {exercise && !reader.waiting && <NativeExercise form={exercise} reveal={reveal} selected={selected}
+        onSelect={setPicked} solution={solution}/>}
+      {!pending && unstructured && <section className="native-exercise">
+        <p>Faltan datos para reconstruir las opciones. Puedes ensayar con el texto o completar la ficha.</p>
+        <WordChoices lines={[question.questionText]} selected={selected} onSelect={setPicked} reveal={reveal}/>
+      </section>}
+      {!exercise && validOptions && (
+        <fieldset className="options" aria-describedby="stem" disabled={reveal}>
           <legend>{multiple ? 'Selecciona todas las opciones correctas' : 'Elige una opción'}</legend>
           {question.options.map(option => {
             const checked = selected.includes(option.id);
@@ -80,7 +100,8 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
             );
           })}
         </fieldset>
-      ))}
+      )}
+      {question.activity && !zones && <Comparison id={question.id}/>}
       <div role="status" aria-live="polite">
         {reveal && (
           <div className={`feedback ${feedback}`}>
@@ -94,7 +115,7 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
           </div>
         )}
       </div>
-      {reveal && question.activity?.solved && <Figure id={question.id} solution />}
+      {reveal && question.activity?.solved && <Comparison id={question.id} solution />}
       {reveal && (question.explanation || question.referencesRaw) && (
         <details className="rationale" open={!validOptions || !source}>
           <summary>Explicación y referencias</summary>
@@ -104,12 +125,12 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
       )}
       {!reveal && (
         <div className="check-row">
-          <button type="button" className="button primary" disabled={graded && (wait || !complete)} onClick={() => onCheck(evaluate(question, selected))}>
+          <button type="button" className="button primary" disabled={pending || (graded && (wait || !complete))} onClick={() => onCheck(evaluate(question, selected))}>
             {graded ? 'Comprobar respuesta' : question.finalAnswer || question.explanation || question.activity?.solved ? 'Mostrar solución' : 'Marcar como repasada'}
           </button>
         </div>
       )}
-      {!practice && question.version && <RevisionEditor question={question}/>}
+      {!practice && question.version && !reader.waiting && <RevisionEditor question={question} exercise={exercise}/>}
     </article>
   );
 }

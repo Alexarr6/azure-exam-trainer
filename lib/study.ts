@@ -119,9 +119,20 @@ export function readProgress(questions: StudyQuestion[], value: string | null) {
   for (const question of questions) {
     const ids = data?.selections?.[question.id];
     if (!Array.isArray(ids)) continue;
+    if (!canGrade(question) && !question.options.length && ids.length <= 512 &&
+        ids.every(id => typeof id === 'string' && /^(?:try-\d|word-\d{1,2}-\d{1,4})?$/.test(id))) {
+      attempts[question.id] = {selected:ids,outcome:'review'};
+      continue;
+    }
     const rows = responseRows(question);
     const validCount = rows ? ids.length === rows : (ids.length > 0 || !canGrade(question)) && new Set(ids).size === ids.length;
-    if (validCount && ids.every(id => question.options.some(option => option.id === id))) {
+    const valid = ids.every((id,i) => {
+      const col = question.options.findIndex(option => option.id === id);
+      const graphic = activeGraphic(question);
+      if (!id && rows && !canGrade(question)) return true;
+      return col >= 0 && (!graphic || col < optionCount(graphic,i));
+    });
+    if (validCount && valid) {
       attempts[question.id] = evaluate(question, ids);
     }
   }
@@ -148,7 +159,7 @@ export function reviewMessage(question: StudyQuestion) {
   if (flags.includes('superseded')) return 'Se ha comprobado otra solución con una referencia. Consulta la corrección del banco.';
   if (question.activity && !question.activity.keys.length) {
     return question.activity.solved
-      ? 'Compara tu respuesta con la imagen resuelta. Hay marcas que requieren confirmación.'
+      ? 'Puedes responder y comparar con la solución original. Las marcas requieren confirmación.'
       : 'Falta una solución gráfica inequívoca. Puedes completar la clave en «Corregir o completar».';
   }
   if (flags.includes('visual-context') || flags.includes('case-context')) return 'Consulta la página original para ver el caso, la tabla o la imagen.';
