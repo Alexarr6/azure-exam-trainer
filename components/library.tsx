@@ -40,6 +40,9 @@ export function Library({ documents, archived }: LibraryData) {
               <div className="readiness">
                 {ready > 0 ? <span className="tag good">{ready} {ready === 1 ? 'única' : 'únicas'} con nota</span> : <span className="tag warm">Sin nota</span>}
                 {doc.lowConfidenceCount > 0 && <Link href={review + '?filter=review'} prefetch={false}>{doc.lowConfidenceCount} para revisar</Link>}
+                {doc.unscoredInteractive > 0 && <Link href={review + '?filter=unscored-graphic'} prefetch={false}>
+                  Interactivas sin nota ({doc.unscoredInteractive})
+                </Link>}
                 {doc.conflicts > 0 && <Link href={review + '?filter=conflict'} prefetch={false}>{doc.conflicts} en conflicto</Link>}
               </div>
               <div className="actions">

@@ -20,9 +20,10 @@ type Props = {
   pages: number;
   practice?: boolean;
   onCheck: (answer: Answer) => void;
+  onRetry: () => void;
 };
 
-export function QuestionReview({ question, answer, documentId, pages, practice, onCheck }: Props) {
+export function QuestionReview({ question, answer, documentId, pages, practice, onCheck, onRetry }: Props) {
   const [loaded, setLoaded] = useState(false);
   const [compare, setCompare] = useState(false);
   const reader = useExercise(question);
@@ -39,8 +40,10 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   const source = question.sourcePage;
   const fields = responseRows(question);
   const complete = fields ? selected.length === fields && selected.every(Boolean) : !!selected.length;
-  const parts = reader.data?.remaining ?? Array.from({length:question.excerptCount ?? 0},(_,i)=>i+1);
-  const originals = Array.from({length:question.excerptCount ?? 0},(_,i)=>i+1).filter(part=>!parts.includes(part));
+  const excerpts = Array.from({length:question.excerptCount ?? 0},(_,i)=>i+1);
+  const parts = !reader.data || (question.requiredExcerpt && !reader.data.tables.length && !reader.data.remaining.length)
+    ? excerpts : reader.data.remaining;
+  const originals = excerpts.filter(part=>!parts.includes(part));
   const wait = reader.waiting || (!!question.requiredExcerpt && !!parts.length && !loaded);
   const validOptions = question.options.length > 1;
   const solution = graded && reveal && fields ? rowKeys(question).map(key =>
@@ -50,7 +53,7 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   const formPage = reader.data?.formPage;
   const references = (reader.data?.referencePages ?? []).filter(page => page <= pages);
   const draft = selected[0]?.startsWith('draft:') ? selected[0].slice(6) : '';
-  const pending = reader.waiting && !exercise && !validOptions;
+  const pending = reader.waiting && (!validOptions || !!exercise);
 
   function choose(id: string) {
     if (reveal) return;
@@ -149,6 +152,12 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
           {question.referencesRaw?.split('\n').map((line, index) => <p key={index}><LinkifiedText text={line} /></p>)}
         </details>
       )}
+      {reveal && <div className="check-row">
+        <button type="button" className="button secondary" onClick={()=>{
+          setPicked([]);
+          onRetry();
+        }}><Icon name="reset" size={17}/> Volver a intentar</button>
+      </div>}
       {!reveal && (
         <div className="check-row">
           <button type="button" className="button primary" disabled={pending || (graded && (wait || !complete))} onClick={() => onCheck(evaluate(question, selected))}>

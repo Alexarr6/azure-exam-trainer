@@ -143,6 +143,13 @@ function Session({ questions, documentId, pages, practice = false, storageKey, i
       <div className="sheet question-sheet">
         <QuestionReview key={current.id + current.version} question={current} answer={checked}
           documentId={current.documentId ?? documentId} pages={current.pageCount ?? pages} practice={practice}
+          onRetry={() => {
+            const updated = { ...attempts };
+            delete updated[current.id];
+            setAttempts(updated);
+            if (filter === 'right' || filter === 'wrong') setFilter('all');
+            navigate(index, updated);
+          }}
           onCheck={answer => {
             const updated = { ...attempts, [current.id]: answer };
             setAttempts(updated);

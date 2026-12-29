@@ -147,3 +147,22 @@ describe('multiple checkbox groups',()=>{
     expect(nativeSchema.safeParse({...parsed,form:{...form,choices:[['Autumn']]}}).success).toBe(false);
   });
 });
+
+describe('old forms embedded in OCR text',()=>{
+  it('only hides a repeated answer area when the field names actually match',()=>{
+    const prompt='Choose a region for each route. Each selection is worth one point.';
+    const repeated=source(prompt+' Hot Area: Answer Area Colour | v Red Blue Surface [v Stone Water Wood');
+    const data={form:menus,tables:[],remaining:[]};
+    expect(promptForDisplay(repeated,data)).toBe(prompt);
+    const different=source(prompt+' Answer Area: additional directions are required. Colour Surface');
+    expect(promptForDisplay(different,data)).toBe(different.questionText);
+    const regular=source('Choose the answer area for Colour and Surface. Red and Blue.');
+    expect(promptForDisplay(regular,data)).toBe(regular.questionText);
+  });
+
+  it('turns printed placeholders into independent inline choices and keeps free text intact',()=>{
+    const fields={...menus,rows:['The ocean is [answer choice].','It rests on [answer choice].']};
+    expect(nativeExercise(source(),fields)?.context).toBe('The ocean is [[1]].\nIt rests on [[2]].');
+    expect(nativeExercise(source(),{...menus,rows:['[label]','[id]']})?.context).toBeUndefined();
+  });
+});

@@ -101,17 +101,6 @@ def _header_grid(words, image):
 def _bands(image, rect):
     """Split unruled lists at white gaps and ignore an empty dropdown header."""
     if cells := _cells(image, rect):
-        first = cells[0]
-        body = Box(
-            first.left + 4, first.top + 3, first.left + round(first.w * 0.66), first.bottom - 3
-        )
-        split = Box(first.left + round(first.w * 0.45), body.top, first.right - 4, body.bottom)
-        empty = Box(first.left + 4, body.top, split.left, body.bottom)
-        arrow = not image.ink(empty) and any(
-            sum(v < 160 for v in column) > split.h * 0.85 for column in zip(*image.rows(split))
-        )
-        if len(cells) >= 3 and (arrow or not image.ink(body)):
-            cells = cells[1:]
         return [cell.grow(-max(3, round(cell.h * 0.12))) for cell in cells]
     margin = max(4, round(rect.w * 0.008))
     extent = Box(rect.left + margin, rect.top + 2, rect.right - margin, rect.bottom - 2)
@@ -257,7 +246,7 @@ def _loose_lists(image, words=None):
         first = group[0]
         if not nearest and frame.left > image.w * 0.55:
             labels.append(
-                Box(0, max(floor, frame.top - round(0.42 * first.h)), frame.left - 3, frame.bottom)
+                Box(0, max(floor, first.top - round(2.15 * first.h)), frame.left - 3, frame.bottom)
             )
             continue
         labels.append(
@@ -273,7 +262,7 @@ def _loose_lists(image, words=None):
     choices = []
     for group in groups:
         options = values[index : index + len(group)]
-        digits = [value.isdecimal() for value in options]
+        digits = [bool(re.match(r"^\d+(?:\s|$)", value)) for value in options]
         if words and len(options) >= 3 and digits.count(False) == 1:
             i = digits.index(False)
             field = group[i]
@@ -284,17 +273,21 @@ def _loose_lists(image, words=None):
                 if field.left <= (w[0] + w[2]) / 2 <= field.right
                 and field.top <= (w[1] + w[3]) / 2 <= field.bottom
             ]
+            candidate = " ".join(matches)
             if (
-                len(matches) == 1
-                and matches[0].isdecimal()
-                and read_strips(image, group)[i] == matches[0]
+                re.match(r"^\d+(?:\s|$)", candidate)
+                and candidate.split()[1:] == options[i].split()[1:]
+                and read_strips(image, group)[i] == candidate
             ):
-                options[i] = matches[0]
+                options[i] = candidate
         if len(options) != len(group) or not all(options) or len(set(options)) != len(options):
             return
         choices.append(options)
         index += len(group)
-    names = values[: len(labels)]
+    names = [
+        re.sub(r"^(?:answer area|hot area|área de respuesta)\s*:?\s*", "", text, flags=re.I)
+        for text in values[: len(labels)]
+    ]
     result = {"kind": "menu", "rows": names, "choices": choices}
     if words and (context := menu_context(words, frames, names)):
         result["context"] = context
@@ -359,6 +352,37 @@ def _checkboxes(image):
     return {"kind": "checks", "rows": titles, "choices": choices}
 
 
+def _action_rows(words, width, prompt):
+    """Recognize a vertical set of selectable rows ending in aligned disclosure icons."""
+    counts = requested_counts(prompt)
+    if len(counts) != 1 or min(counts) < 2:
+        return
+    icons = []
+    captions = []
+    for i, row in enumerate(words):
+        icon = row[-1]
+        if icon[0] < width * 0.84 or icon[2] - icon[0] > width * 0.08 or len(icon[4]) > 2:
+            continue
+        label = row[:-1]
+        if not label and i and 0 <= icon[1] - words[i - 1][0][1] <= (icon[3] - icon[1]) * 1.5:
+            label = words[i - 1]
+        if not label or label[-1][2] > icon[0] - width * 0.16 or label[0][0] > width * 0.3:
+            continue
+        title = " ".join(w[4] for w in label)
+        title = re.sub(r"\s+(?:[@©ⓘ]|\d\))$", "", title)
+        if not title.isprintable() or not any(c.isalpha() for c in title):
+            continue
+        icons.append(icon)
+        captions.append(title)
+    if not min(counts) < len(captions) <= 16 or len(set(captions)) != len(captions):
+        return
+    if sum(w[4] in {">", "›", "»", "→"} for w in icons) < max(2, len(icons) * 0.6):
+        return
+    if max(w[0] for w in icons) - min(w[0] for w in icons) > width * 0.05:
+        return
+    return {"kind": "checks", "rows": [""], "choices": [captions]}
+
+
 def rehearse(image, prompt):
     """Use text alternatives when the printed layout is insufficient to identify every slot."""
     if PLACEMENT.search(prompt) and (deck := _movable(image, prompt)):
@@ -372,8 +396,12 @@ def rehearse(image, prompt):
             return grid
         if checks := _checkboxes(image):
             return checks
+        if choices := _action_rows(words, image.w, prompt):
+            return choices
         if menu := _loose_lists(image, words):
-            return menu
+            counts = requested_counts(prompt)
+            if len(menu["rows"]) != 1 or not counts or min(counts) <= 1:
+                return menu
     text = [" ".join(w[4] for w in row).strip() for row in words]
     text = [
         line

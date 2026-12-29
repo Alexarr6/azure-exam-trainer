@@ -5,7 +5,7 @@ import { buildBank, groupName, uniqueQuestions } from '@/lib/bank';
 import { prisma } from '@/lib/prisma';
 import { optionLabel, savedCorrection } from '@/lib/review';
 import { applyReading } from '@/lib/reading';
-import { canGrade, studyQuestion, type StudyQuestion } from '@/lib/study';
+import { canGrade, matchesFilter, studyQuestion, type StudyQuestion } from '@/lib/study';
 
 const documentFields = {
   id: true, title: true, examCode: true, fileName: true, pageCount: true, createdAt: true,
@@ -99,6 +99,7 @@ export async function catalog() {
       id: doc.id, title: doc.title, fileName: doc.fileName, pageCount: doc.pageCount, createdAt: doc.createdAt,
       group: groupName(doc.examCode), version: doc.parserVersion, stamp: doc.updatedAt.toISOString(),
       detectedCount: questions.length,
+      unscoredInteractive: questions.filter(q => matchesFilter(q, undefined, 'unscored-graphic')).length,
       conflicts, uniqueCount: unique.length, formats: formatCounts(unique),
       lowConfidenceCount: questions.filter(q => !canGrade(q)).length,
     };

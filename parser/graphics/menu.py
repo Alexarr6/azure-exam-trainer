@@ -71,6 +71,16 @@ def _cells(image, frame):
                 continue
             return []
         cells.append(cell)
+    if len(cells) >= 3:
+        first = cells[0]
+        body = first.grow(-3)
+        split = Box(first.left + round(first.w * 0.45), body.top, first.right - 4, body.bottom)
+        empty = Box(first.left + 4, body.top, split.left, body.bottom)
+        arrow = not image.ink(empty) and any(
+            sum(v < 160 for v in column) > split.h * 0.85 for column in zip(*image.rows(split))
+        )
+        if arrow:
+            cells = cells[1:]
     return cells if 2 <= len(cells) <= 10 else []
 
 

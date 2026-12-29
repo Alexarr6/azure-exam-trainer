@@ -46,7 +46,7 @@ export default async function DocumentPage({ params, searchParams }: {
       {skipped && <p className="note"><Icon name="info"/> {skipped === '1' ? 'No se pudo leer una página.' : `No se pudieron leer ${skipped} páginas.`} Prueba con un PDF más corto o más nítido.</p>}
       {questions.length ? (
         <Study key={[id, item, filter].join('-')} initialOrdinal={Number(item)}
-          initialFilter={filter === 'conflict' || filter === 'review' ? filter : undefined} documentId={id} pages={document.pageCount ?? 0} questions={questions} storageKey={`review-v1:${id}`} />
+          initialFilter={filter === 'conflict' || filter === 'review' || filter === 'unscored-graphic' ? filter : undefined} documentId={id} pages={document.pageCount ?? 0} questions={questions} storageKey={`review-v1:${id}`} />
       ) : (
         <section className="sheet empty"><h2>Sin preguntas disponibles</h2><p>Prueba con un PDF que tenga preguntas numeradas.</p><Link className="button primary" href="/">Elegir PDF</Link></section>
       )}

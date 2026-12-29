@@ -324,3 +324,46 @@ def test_backing_scan_only_disappears_when_all_visible_content_is_represented(
             page.insert_text((32, 90), "The north star means the bank is closed.")
         data = describe(pdf, {"prompt": prompt, "windows": [{"page": 1, "top": 47, "bottom": 308}]})
         assert data["remaining"] == expected
+
+
+def test_settings_with_separate_disclosure_icons_are_not_a_single_dropdown():
+    from graphics.rehearsal import _action_rows
+
+    words = []
+    for i, caption in enumerate(["Places", "Locale", "Time zone", "Calendar"]):
+        y = 60 * i + 12
+        words.append([(12, y, 92, y + 16, caption)])
+        icon = (285, y + 7, 293, y + 24, ">")
+        if i % 2:
+            words.append([icon])
+        else:
+            words[-1].append(icon)
+        words.append([(12, y + 30, 128, y + 42, "No value selected")])
+    prompt = "Which two settings should you select?"
+    fields = _action_rows(words, 314, prompt)
+    assert fields["choices"] == [["Places", "Locale", "Time zone", "Calendar"]]
+    assert fields["kind"] == "checks" and "keys" not in fields
+    assert _action_rows(words, 314, "Select the correct list item.") is None
+    ordinary = [[w for w in row if w[4] != ">"] for row in words]
+    assert _action_rows([row for row in ordinary if row], 314, prompt) is None
+
+
+@ocr
+def test_ungraded_lists_keep_the_entire_left_label_and_skip_dropdown_icons():
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=450, height=270)
+        for field, title in enumerate(["Rainy mornings", "Sunny afternoons"]):
+            top = 12 + field * 127
+            page.insert_text((12, top + 18), title, fontsize=15)
+            page.draw_rect((331, top, 420, top + 112))
+            page.draw_line((380, top), (380, top + 28), width=1.5)
+            page.draw_polyline([(385, top + 6), (399, top + 22), (414, top + 6)], fill=(0, 0, 0))
+            for i, text in enumerate(["3", "4", "5"]):
+                y = top + 28 * (i + 1)
+                page.draw_line((331, y), (420, y))
+                page.insert_text((342, y + 21), text, fontsize=16)
+        im = Raster(page.get_pixmap(matrix=pymupdf.Matrix(1.25, 1.25)))
+        form = read_form(im, {"kind": "image", "slots": []}, "HOTSPOT - Pick the number of days.")
+        assert form["kind"] == "menu"
+        assert form["rows"] == ["Rainy mornings", "Sunny afternoons"]
+        assert form["choices"] == [["3", "4", "5"]] * 2

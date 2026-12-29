@@ -32,11 +32,32 @@ export type NativeData = z.infer<typeof nativeSchema>;
 export type NativeForm = z.infer<typeof formSchema>;
 export type Exercise = NativeForm & { ids: string[]; incomplete: boolean; rehearsal: boolean };
 
+function promptBeforeForm(prompt: string, form?: NativeForm) {
+  if (!form) return prompt;
+  const marker = /\b(?:hot area\s*:?\s*)?(?:answer area|área de respuesta)\s*:?\s*/gi;
+  const header = [...prompt.matchAll(marker)].at(-1);
+  if (!header || !header.index || header.index < 20) return prompt;
+  const title = prompt.slice(0, header.index).trim();
+  const body = prompt.slice(header.index + header[0].length).trim();
+  if (!body) return title;
+  if (!/\b(?:hot area|answer area|área de respuesta)\s*:/i.test(header[0]) &&
+      !/\b(?:point|punto|area|respuesta)[.!:]\s*$/i.test(title)) return prompt;
+  const labels = [...form.rows, ...form.choices.flat()].filter(label => label.trim());
+  const compact = (value:string) => value.toLocaleLowerCase().replace(/[^\p{L}\d]/gu,'');
+  const target = compact(body);
+  const related = labels.filter(label => compact(label).length >= 3 && target.includes(compact(label)));
+  if (related.length < 2) return prompt;
+  const tokens = new Set(labels.flatMap(label => label.toLocaleLowerCase().match(/[\p{L}\d]+/gu) ?? []));
+  const unknown = (body.toLocaleLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []).filter(word=>!tokens.has(word));
+  if (unknown.some(word=>word.length >= 9) || unknown.length > Math.max(2,related.length)) return prompt;
+  return title;
+}
+
 export function promptForDisplay(question: StudyQuestion, data?: NativeData | null) {
   if (!data || question.revision) return question.questionText;
   const groups = data.tables.map(table => table.flat());
   if (data.form?.kind === 'grid') groups.push([...data.form.choices[0], ...data.form.rows]);
-  let prompt = question.questionText;
+  let prompt = promptBeforeForm(question.questionText, data.form);
   for (const cells of groups) {
     if (cells.length < 4 || cells.some(cell=>!cell.trim())) continue;
     const phrase = cells.join(' ').trim().replace(/\s+/g,' ');
@@ -83,6 +104,14 @@ export function writtenForm(q: StudyQuestion): NativeForm | undefined {
   }
 }
 
+function inlineFields(form: NativeForm) {
+  if (form.kind !== 'menu' || form.context) return form;
+  const placeholder = /\[(?:answer choice|select one|select an option|elige una opción|selecciona una opción)\]/gi;
+  if (!form.rows.every(row => row.match(placeholder)?.length === 1)) return form;
+  const context = form.rows.map((row,i)=>row.replace(placeholder,'[['+(i+1)+']]')).join('\n');
+  return context.length <= 4200 ? {...form,context} : form;
+}
+
 export function nativeExercise(q: StudyQuestion, form?: NativeForm): Exercise | undefined {
   const edit = q.revision;
   if (edit) {
@@ -94,6 +123,7 @@ export function nativeExercise(q: StudyQuestion, form?: NativeForm): Exercise | 
       incomplete: false, rehearsal: false,
     };
   }
+  if (form) form = inlineFields(form);
   const graphic = activeGraphic(q);
   if (!graphic) {
     const written = writtenForm(q);
@@ -101,7 +131,8 @@ export function nativeExercise(q: StudyQuestion, form?: NativeForm): Exercise | 
     if (!form || (q.options.length && form !== written) || !q.needsReview) return;
     const type = form.kind === 'checks' ? 'Grupo' : form.kind === 'menu' ? 'Lista' : form.kind === 'sequence' ? 'Paso' :
       form.kind === 'grid' ? 'Fila' : form.kind === 'subset' ? 'Selección' : 'Destino';
-    const rows = form.rows.map((r,i) => r.trim() || type+' '+(i+1));
+    const singleChecklist = form.kind === 'checks' && form.rows.length === 1;
+    const rows = form.rows.map((r,i) => r.trim() || (singleChecklist ? 'Opciones' : type+' '+(i+1)));
     const choices = form.choices.map(group => group.map((s,i) => s.trim() || 'Opción '+(i+1)));
     const incomplete = form.choices.some(group => group.some(s=>!s.trim()) || new Set(group).size !== group.length) ||
       (form.kind === 'grid' && form.rows.some(s=>!s.trim()));

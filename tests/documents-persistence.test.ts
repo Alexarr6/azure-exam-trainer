@@ -583,6 +583,19 @@ describe('private library maintenance', () => {
     expect((await prisma.document.findUniqueOrThrow({where:{id:doc.id}})).notes).toEqual(doc.notes);
   });
 
+  it('counts only unscored interactive items in the library shortcut',async () => {
+    const { getDocument } = await import('@/lib/documents');
+    const { matchesFilter } = await import('@/lib/study');
+    const form = question({questionText:'HOTSPOT - Pick the signs.', needsReview:true, options:[], finalAnswer:null});
+    const open = question({sourceOrdinal:2, questionText:'Explain why the rock is blue.',needsReview:true, options:[], finalAnswer:null});
+    const doc = await persistParsedDocument({title:'Signposts',fileName:'signposts.pdf',filePath:'signposts.pdf',
+      sha256:'signposts',examCode:'Hike',payload:payload([form,open,question({sourceOrdinal:3})])});
+    const summary = (await getDocument(doc.id))!;
+    expect(summary.unscoredInteractive).toBe(1);
+    expect(summary.lowConfidenceCount).toBe(2);
+    expect(summary.questions.filter(q=>matchesFilter(q,undefined,'unscored-graphic')).map(q=>q.sourceOrdinal)).toEqual([1]);
+  });
+
   it('protects edited source areas even when two questions have exactly the same text on the same page', async () => {
     const { saveReading } = await import('@/lib/reading');
     const { getDocument } = await import('@/lib/documents');
@@ -598,6 +611,7 @@ describe('private library maintenance', () => {
     const doc = await persistParsedDocument({...input,payload:payload([first])});
     const read = async () => (await getDocument(doc.id))!.questions[0];
     const raw = await read();
+    expect((await getDocument(doc.id))!.unscoredInteractive).toBe(0);
     await expect(persistParsedDocument({...input,payload:reading(20),onlyEmpty:true})).rejects.toThrow('Restore or reindex');
     expect(await recordCorrection(raw.id,raw.version!,{kind:'choice',prompt:first.questionText,rows:[],
       options:['Shed','House'],keys:['A'],url:'',evidence:''})).toBe(true);
