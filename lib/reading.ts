@@ -77,6 +77,29 @@ export function sameReadingPosition(original: string, next: ParseDocumentPayload
 }
 
 
+type Original = { confidenceReasons: unknown; sourcePage: number | null; sourceOrdinal: number };
+
+function sameEditedSource(row: Original, next: ParseDocumentPayload['questions'][number]) {
+  const reading = savedReading(row.confidenceReasons);
+  const page = reading ? reading.sourcePage : row.sourcePage;
+  if ((page ?? null) !== (next.sourcePage ?? null)) return false;
+  if (!page && (reading?.sourceOrdinal ?? row.sourceOrdinal) !== next.sourceOrdinal) return false;
+  if (reading && (reading.questionText !== next.questionText || reading.options.length !== next.options.length ||
+      reading.options.some((option,i) => option.text !== next.options[i].text))) return false;
+
+  const previous = readingActivity(row.confidenceReasons)?.blank;
+  const blank = next.activity?.blank;
+  if (previous || blank) {
+    if (!previous || !blank || previous.page !== blank.page) return false;
+    const coordinates = ['top','bottom','left','right'] as const;
+    return coordinates.every(axis => Math.abs(previous[axis] - blank[axis]) <= 1);
+  }
+  const windows = readingWindows(row.confidenceReasons);
+  const areas = next.regions ?? [];
+  return windows.length === areas.length && windows.every((area,i) => area.page === areas[i].page &&
+    Math.abs(area.top - areas[i].top) <= 1 && Math.abs(area.bottom - areas[i].bottom) <= 1);
+}
+
 export const readerVersion = '0.4.0';
 
 export async function saveReading(id: string, digest: string, payload: ParseDocumentPayload, stamp?: string) {
@@ -108,8 +131,8 @@ export async function saveReading(id: string, digest: string, payload: ParseDocu
       return {prepared, row};
     });
     if (actions.some(({prepared:{question:q},row}) => row && (
-      (legacy && (row.sourceOrdinal !== q.sourceOrdinal || !sameReadingPosition(row.questionText, q))) ||
-      ((legacy || row.manuallyEdited) && row.sourcePage !== q.sourcePage)
+      (legacy && (row.sourceOrdinal !== q.sourceOrdinal || row.sourcePage !== q.sourcePage || !sameReadingPosition(row.questionText, q))) ||
+      (row.manuallyEdited && !sameEditedSource(row, q))
     ))) return false;
     const retired = [...previous.values()].filter(row => row.reviewStatus !== 'retired');
     if (retired.some(row => row.manuallyEdited)) return false;

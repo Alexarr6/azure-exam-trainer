@@ -1,5 +1,5 @@
-import { inLibrary } from '@/lib/archive';
-import { DocumentStatus } from '@prisma/client';
+import { inLibrary, isArchived } from '@/lib/archive';
+import { DocumentStatus, type Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { prepareQuestionsForPersistence, questionData } from '@/lib/prepared-questions';
 import type { ParseDocumentPayload } from '@/lib/contracts';
@@ -26,8 +26,23 @@ type DocumentBaseInput = {
   sha256: string;
 };
 
+async function replaceableDocument(tx: Prisma.TransactionClient, digest: string, onlyEmpty = false) {
+  const document = await tx.document.findUnique({
+    where: { sha256: digest },
+    select: {
+      id: true, notes: true,
+      questions: { where: onlyEmpty ? {} : { manuallyEdited: true }, select: { id: true }, take: 1 },
+    },
+  });
+  if (document && (isArchived(document.notes) || document.questions.length)) {
+    throw new Error('Restore or reindex the existing document from the library.');
+  }
+  return document;
+}
+
 export async function persistParsedDocument(input: DocumentBaseInput & {
   payload: ParseDocumentPayload;
+  onlyEmpty?: boolean;
 }) {
   const { payload } = input;
   const preparedQuestions = prepareQuestionsForPersistence(payload.questions);
@@ -37,7 +52,7 @@ export async function persistParsedDocument(input: DocumentBaseInput & {
   const status = lowConfidenceCount > 0 ? DocumentStatus.needs_review : DocumentStatus.parsed;
 
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.document.findUnique({ where: { sha256: input.sha256 } });
+    const existing = await replaceableDocument(tx, input.sha256, input.onlyEmpty);
 
     const document = existing
       ? await tx.document.update({
@@ -86,7 +101,7 @@ export async function persistParsedDocument(input: DocumentBaseInput & {
 
 export async function persistParseFailure(input: DocumentBaseInput & { notes: string }) {
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.document.findUnique({ where: { sha256: input.sha256 } });
+    const existing = await replaceableDocument(tx, input.sha256);
 
     if (existing) {
       const document = await tx.document.update({

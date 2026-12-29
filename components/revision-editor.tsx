@@ -35,8 +35,8 @@ export function RevisionEditor({ question,exercise }: { question: StudyQuestion;
   const [suggestion, setSuggestion] = useState('');
   const [busy, setBusy] = useState(false);
   const labels = entries(tasks);
-  const groups = kind === 'menu' ? labels.map((_,i)=>entries(lists[i] ?? '')) : [];
-  const options = kind === 'menu' ? Array.from({length:Math.max(0,...groups.map(g=>g.length))},(_,i)=>'Posición '+optionLabel(i)) :
+  const groups = kind === 'menu' ? labels.slice(0,24).map((_,i)=>entries(lists[i] ?? '')) : [];
+  const options = kind === 'menu' ? Array.from({length:Math.min(10,Math.max(0,...groups.map(g=>g.length)))},(_,i)=>'Posición '+optionLabel(i)) :
     kind === 'zones' ? zones.map((_,i)=>'Zona ' + optionLabel(i)) : entries(choices);
   const rows = kind === 'choice' || kind === 'zones' ? [] : kind === 'order' ?
     options.map((_, i) => 'Paso ' + (i + 1)) : labels;

@@ -558,7 +558,8 @@ describe('private library maintenance', () => {
     const { setArchived } = await import('@/lib/archive');
     const { recordCorrection } = await import('@/lib/corrections');
     const { readPreview } = await import('@/app/documents/source');
-    const { doc } = await example('ISLANDS');
+    const { readExercise } = await import('@/app/documents/native');
+    const { doc, source } = await example('ISLANDS');
     const copy = await getDocument(doc.id);
     const item = copy!.questions[0];
     const version = doc.updatedAt.toISOString();
@@ -572,11 +573,42 @@ describe('private library maintenance', () => {
     const archived = library.archived.find(d => d.id === doc.id)!;
     expect(archived.title).toBe(doc.title);
     expect(await readPreview(doc.id, {kind:'page',index:1})).toBeNull();
+    expect(await readExercise(item.id, item.version!)).toBeNull();
+    await expect(persistParsedDocument({...doc, payload:payload([source])})).rejects.toThrow('Restore or reindex');
+    await expect(persistParseFailure({...doc, notes:'Read failed'})).rejects.toThrow('Restore or reindex');
     expect(await recordCorrection(item.id, item.version!, {kind:'choice', prompt:item.questionText,
       options:['Blue','Orange'], rows:[], keys:['B'], url:'', evidence:''})).toBe(false);
     expect(await setArchived(doc.id, archived.stamp, false)).toBe(true);
     expect((await getDocument(doc.id))!.questions).toEqual(copy!.questions);
     expect((await prisma.document.findUniqueOrThrow({where:{id:doc.id}})).notes).toEqual(doc.notes);
+  });
+
+  it('protects edited source areas even when two questions have exactly the same text on the same page', async () => {
+    const { saveReading } = await import('@/lib/reading');
+    const { getDocument } = await import('@/lib/documents');
+    const { recordCorrection } = await import('@/lib/corrections');
+    const visual = (top:number) => question({
+      questionText:'Mark the second building in the plan.',
+      needsReview:true, finalAnswer:null, options:[],
+      activity:{kind:'image',blank:{page:1,top,bottom:top+100,left:15,right:420},keys:[],slots:[],cards:[]},
+    });
+    const first = visual(10);
+    const input = {title:'Plans', fileName:'plans.pdf', filePath:'plans.pdf', sha256:'plans', examCode:'PLAN'};
+    const reading = (top:number) => ({...payload([visual(top)]),parserVersion:'0.4.0'});
+    const doc = await persistParsedDocument({...input,payload:payload([first])});
+    const read = async () => (await getDocument(doc.id))!.questions[0];
+    const raw = await read();
+    await expect(persistParsedDocument({...input,payload:reading(20),onlyEmpty:true})).rejects.toThrow('Restore or reindex');
+    expect(await recordCorrection(raw.id,raw.version!,{kind:'choice',prompt:first.questionText,rows:[],
+      options:['Shed','House'],keys:['A'],url:'',evidence:''})).toBe(true);
+    const edited = await read();
+    await expect(persistParsedDocument({...input,payload:reading(20)})).rejects.toThrow('Restore or reindex');
+    await expect(persistParseFailure({...input,notes:'Failed'})).rejects.toThrow('Restore or reindex');
+    expect(await saveReading(doc.id,input.sha256,reading(260))).toBe(false);
+    expect(await saveReading(doc.id,input.sha256,reading(10),'stale')).toBe(false);
+    expect(await read()).toEqual(edited);
+    expect(await saveReading(doc.id,input.sha256,reading(10.2),doc.updatedAt.toISOString())).toBe(true);
+    expect((await read()).revision).toEqual(edited.revision);
   });
 
   it('reindexes added or dropped fragments without losing source rows, edits, or the document group', async () => {

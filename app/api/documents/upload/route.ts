@@ -74,6 +74,7 @@ export async function POST(request: Request) {
       fileName: file.name.slice(0, 240),
       filePath,
       sha256: hash,
+      onlyEmpty: true,
       payload,
     });
     pending = null;
