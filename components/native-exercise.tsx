@@ -5,14 +5,14 @@ import { readExercise } from '@/app/documents/native';
 import { Placements, Result, type ExerciseProps } from '@/components/placements';
 import { Icon } from '@/components/ui';
 import { questionFormat } from '@/lib/formats';
-import { place, type NativeData } from '@/lib/native';
+import { place, writtenForm, type NativeData } from '@/lib/native';
 import type { StudyQuestion } from '@/lib/study';
 
 export function useExercise(question: StudyQuestion) {
   const {id,version,excerptCount,activity,revision} = question;
   const formType = questionFormat(question);
   const recover = question.sourcePage && question.needsReview && !question.options.length &&
-    (formType === 'placement' || formType === 'hotspot');
+    (formType === 'placement' || formType === 'hotspot') && !writtenForm(question);
   const needed = !!version && (!!excerptCount || (!revision && (!!activity || !!recover)));
   const [data,setData] = useState<NativeData | null>();
   const [retry,setRetry] = useState(0);
@@ -58,8 +58,25 @@ function Menus(props:ExerciseProps) {
   const {form,selected,onSelect,reveal} = props;
   const group = useId();
   return <div className="list-groups">
-    {form.rows.map((row,i)=><fieldset key={i} className="list-group" disabled={reveal}>
-      <legend>{row || 'Opción ' + (i+1)}</legend>
+    {form.context && <div>
+      <p className="exercise-hint">El texto se completa al elegir cada opción. Toca un hueco para ir a su lista.</p>
+      <pre className="native-context">{form.context.split(/(\[\[\d{1,2}\]\])/g).map((part,k)=>{
+        const slot = /^\[\[(\d{1,2})\]\]$/.exec(part);
+        const row = slot ? Number(slot[1])-1 : -1;
+        if (!form.choices[row]) return part;
+        const choice = form.choices[row][form.ids.indexOf(selected[row])];
+        return <button type="button" key={k} className={choice ? 'filled' : ''} disabled={reveal}
+          aria-label={'Ir a la lista '+(row+1)+(choice ? ' · '+choice : '')}
+          onClick={()=>{
+            const field = document.getElementById(group+'-row-'+row);
+            const input=field?.querySelector<HTMLInputElement>('input:checked') ?? field?.querySelector<HTMLInputElement>('input');
+            input?.focus({preventScroll:true});
+            field?.scrollIntoView({block:'center'});
+          }}>{choice || 'Lista '+(row+1)}</button>;
+      })}</pre>
+    </div>}
+    {form.rows.map((row,i)=><fieldset key={i} className="list-group" id={group+'-row-'+i} disabled={reveal}>
+      <legend>{form.context ? 'Lista '+(i+1) : row || 'Lista ' + (i+1)}</legend>
       <div className="list-items">{form.choices[i].map((choice,j)=>{
         const id=form.ids[j];
         const picked=selected[i]===id;
@@ -70,6 +87,24 @@ function Menus(props:ExerciseProps) {
         </label>;
       })}</div>
       <Result {...props} index={i}/>
+    </fieldset>)}
+  </div>;
+}
+
+function CheckGroups({form,selected,onSelect,reveal}:ExerciseProps) {
+  return <div className="list-groups">
+    <p className="exercise-hint">Marca todas las casillas que correspondan.</p>
+    {form.choices.map((choices,i)=><fieldset key={i} className="list-group" disabled={reveal}>
+      <legend>{form.rows[i]}</legend>
+      <div className="list-items">{choices.map((choice,j)=>{
+        const id='check-'+i+'-'+j;
+        const picked=selected.includes(id);
+        return <label key={j} className={picked?'picked':''}>
+          <input type="checkbox" checked={picked}
+            onChange={()=>onSelect(picked ? selected.filter(value=>value!==id) : [...selected,id])}/>
+          <span>{choice}</span>
+        </label>;
+      })}</div>
     </fieldset>)}
   </div>;
 }
@@ -96,13 +131,13 @@ export function NativeExercise(props: ExerciseProps) {
   const chosen=selected.filter(Boolean).length;
   return <section className="native-exercise" aria-label="Tu respuesta">
     {form.incomplete && <p className="note">Faltan etiquetas por reconocer. Puedes comprobarlas en «Original» y completar el ejercicio.</p>}
-    {form.context && <pre className="native-context">{form.context}</pre>}
     {form.kind==='grid' ? <Matrix {...props}/> :
       form.kind==='menu' ? <Menus {...props}/> :
+      form.kind==='checks' ? <CheckGroups {...props}/> :
       form.kind==='words' ? <WordChoices lines={form.rows} selected={selected} onSelect={onSelect} reveal={reveal}/> :
       <Placements {...props}/>}
     {!reveal && <div className="exercise-summary">
-      <span aria-live="polite">{form.kind==='words' ? 'Palabras marcadas · ' + chosen : chosen + ' de ' + form.rows.length + ' completadas'}</span>
+      <span aria-live="polite">{form.kind==='checks' ? 'Casillas marcadas · ' + chosen : form.kind==='words' ? 'Palabras marcadas · ' + chosen : chosen + ' de ' + form.rows.length + ' completadas'}</span>
       <button type="button" className="text-button" disabled={!chosen} onClick={()=>onSelect([])}>Limpiar respuesta</button>
     </div>}
   </section>;

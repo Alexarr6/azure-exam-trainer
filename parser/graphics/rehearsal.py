@@ -101,6 +101,17 @@ def _header_grid(words, image):
 def _bands(image, rect):
     """Split unruled lists at white gaps and ignore an empty dropdown header."""
     if cells := _cells(image, rect):
+        first = cells[0]
+        body = Box(
+            first.left + 4, first.top + 3, first.left + round(first.w * 0.66), first.bottom - 3
+        )
+        split = Box(first.left + round(first.w * 0.45), body.top, first.right - 4, body.bottom)
+        empty = Box(first.left + 4, body.top, split.left, body.bottom)
+        arrow = not image.ink(empty) and any(
+            sum(v < 160 for v in column) > split.h * 0.85 for column in zip(*image.rows(split))
+        )
+        if len(cells) >= 3 and (arrow or not image.ink(body)):
+            cells = cells[1:]
         return [cell.grow(-max(3, round(cell.h * 0.12))) for cell in cells]
     margin = max(4, round(rect.w * 0.008))
     extent = Box(rect.left + margin, rect.top + 2, rect.right - margin, rect.bottom - 2)
@@ -144,7 +155,72 @@ def _bands(image, rect):
     ]
 
 
-def _loose_lists(image):
+def menu_context(words, frames, labels):
+    """Replace printed dropdowns with numbered positions, preserving surrounding statements."""
+    inline = any(abs(a.top - b.top) < 10 for a, b in zip(frames, frames[1:]))
+    if all(labels) and not inline:
+        return
+    sizes = [w[3] - w[1] for row in words for w in row]
+    height = max(6, median(sizes)) if sizes else 12
+    if inline:
+        edges = [
+            w
+            for row in words
+            for w in row
+            if frames[0].top - height * 1.6 <= (w[1] + w[3]) / 2 <= frames[0].top + height
+            and not any(b.left <= (w[0] + w[2]) / 2 <= b.right for b in frames)
+        ]
+        if edges:
+            y = round(median(w[1] for w in edges))
+            frames = [
+                Box(b.left, y, b.right, b.bottom) if abs(b.top - y) <= height * 1.8 else b
+                for b in frames
+            ]
+    outside = [
+        w
+        for row in words
+        for w in row
+        if not any(
+            b.left - 2 <= (w[0] + w[2]) * 0.5 <= b.right + 2
+            and b.top - 2 <= (w[1] + w[3]) * 0.5 <= b.bottom + 2
+            for b in frames
+        )
+    ]
+    if not outside:
+        return
+    height = max(6, median(w[3] - w[1] for w in outside))
+    for i, frame in enumerate(frames):
+        top = frame.top if inline else frame.top + height * 0.25
+        outside.append((frame.left, top, frame.right, top + height, f"[[{i + 1}]]"))
+    body = []
+    left = min(w[0] for w in outside)
+    for row in lines(outside):
+        value = " ".join(w[4] for w in row).strip()
+        if re.fullmatch(r"(?:answer area|hot area|área de respuesta)\s*:?", value, re.I):
+            continue
+        indent = min(24, round((row[0][0] - left) / height))
+        body.append(" " * indent + value)
+    text = "\n".join(body)
+    if len(text) <= 4200 and len(re.findall(r"\w", re.sub(r"\[\[\d+\]\]", "", text))) >= 5:
+        return text
+
+
+def _extended_frames(image):
+    """Some dropdown arrows extend beyond the right edge of the options."""
+    for box in image.connected(re.compile(rb"[\x00-\xcd]+")):
+        if not (box.w >= 24 and box.h >= 45 and image.w * 0.055 <= box.w <= image.w * 0.75):
+            continue
+        rows = list(image.rows(box))
+        if max(sum(v < 205 for v in row) for row in rows[:4]) < box.w * 0.8:
+            continue
+        bars = [i for i, line in enumerate(zip(*rows)) if sum(v < 205 for v in line) > box.h * 0.76]
+        if not bars or bars[0] > box.w * 0.07 or not box.w * 0.63 <= bars[-1] < box.w * 0.95:
+            continue
+        if max(sum(v < 205 for v in row) for row in rows[-4:]) >= bars[-1] * 0.8:
+            yield box
+
+
+def _loose_lists(image, words=None):
     all_frames = []
     for soft, pale in ((False, 205), (True, 235), (True, 241), (True, 246)):
         for rect in _frames(image, soft, minimum_width=0.06, pale=pale):
@@ -157,6 +233,12 @@ def _loose_lists(image):
                 continue
             if _bands(image, rect):
                 all_frames.append(rect)
+    for rect in _extended_frames(image):
+        if not any(
+            abs(r.x - rect.x) < 0.2 * rect.w and abs(r.y - rect.y) < 0.25 * rect.h
+            for r in all_frames
+        ) and _bands(image, rect):
+            all_frames.append(rect)
     if not 1 <= len(all_frames) <= 10:
         return
     frames = sorted(all_frames, key=lambda r: (round(r.top / 10), r.left))
@@ -173,6 +255,11 @@ def _loose_lists(image):
         )
         floor = max((r.bottom for r in frames if r.bottom <= frame.top), default=0)
         first = group[0]
+        if not nearest and frame.left > image.w * 0.55:
+            labels.append(
+                Box(0, max(floor, frame.top - round(0.42 * first.h)), frame.left - 3, frame.bottom)
+            )
+            continue
         labels.append(
             Box(
                 nearest,
@@ -186,11 +273,90 @@ def _loose_lists(image):
     choices = []
     for group in groups:
         options = values[index : index + len(group)]
+        digits = [value.isdecimal() for value in options]
+        if words and len(options) >= 3 and digits.count(False) == 1:
+            i = digits.index(False)
+            field = group[i]
+            matches = [
+                w[4]
+                for row in words
+                for w in row
+                if field.left <= (w[0] + w[2]) / 2 <= field.right
+                and field.top <= (w[1] + w[3]) / 2 <= field.bottom
+            ]
+            if (
+                len(matches) == 1
+                and matches[0].isdecimal()
+                and read_strips(image, group)[i] == matches[0]
+            ):
+                options[i] = matches[0]
         if len(options) != len(group) or not all(options) or len(set(options)) != len(options):
             return
         choices.append(options)
         index += len(group)
-    return {"kind": "menu", "rows": values[: len(labels)], "choices": choices}
+    names = values[: len(labels)]
+    result = {"kind": "menu", "rows": names, "choices": choices}
+    if words and (context := menu_context(words, frames, names)):
+        result["context"] = context
+    return result
+
+
+def _checkboxes(image):
+    """Require repeated square borders, adjacent captions and a consistent baseline."""
+    boxes = []
+    for b in image.connected(re.compile(rb"[\x00-\xdb]+")):
+        if not 9 <= b.h <= 48 or not 0.88 <= b.w / b.h <= 1.14:
+            continue
+        rows = list(image.rows(b))
+        cols = list(zip(*rows))
+        band = max(2, round(b.h * 0.2))
+        if all(
+            max(sum(v < 219 for v in r) for r in strip) >= b.h * 0.72
+            for strip in (rows[:band], rows[-band:], cols[:band], cols[-band:])
+        ):
+            boxes.append(b)
+        if len(boxes) > 80:
+            return
+    if len(boxes) < 3:
+        return
+    pitch = median(b.h for b in boxes)
+    groups = []
+    for b in sorted(boxes, key=lambda box: (box.y, box.left)):
+        if abs(b.h - pitch) > pitch * 0.22:
+            continue
+        if not groups or abs(b.y - groups[-1][0].y) > pitch * 0.3:
+            groups.append([])
+        groups[-1].append(b)
+    if not groups or len(groups) > 24 or not any(2 <= len(g) <= 16 for g in groups):
+        return
+    cells = []
+    for group in groups:
+        group.sort(key=lambda box: box.left)
+        first = group[0]
+        if len(group) > 16 or abs(first.left - groups[0][0].left) > pitch:
+            return
+        cells.append(Box(first.left - 2, first.top - round(pitch * 1.35), image.w, first.top - 1))
+        for i, b in enumerate(group):
+            right = group[i + 1].left - 1 if i + 1 < len(group) else image.w
+            if right - b.right < pitch * 0.65:
+                return
+            cells.append(Box(b.right + 1, b.top - 2, right, b.bottom + 3))
+    values = read_strips(image, cells)
+    if len(values) != len(cells):
+        return
+    index = 0
+    titles = []
+    choices = []
+    for group in groups:
+        titles.append(re.sub(r"\s*[©ⓘ(]\s*$", "", values[index]))
+        labels = values[index + 1 : index + 1 + len(group)]
+        if len(set(labels)) != len(labels) or not all(labels):
+            return
+        choices.append(labels)
+        index += len(group) + 1
+    if not any(titles) and len(groups) > 1:
+        return
+    return {"kind": "checks", "rows": titles, "choices": choices}
 
 
 def rehearse(image, prompt):
@@ -204,7 +370,9 @@ def rehearse(image, prompt):
         grid = _header_grid(words, image)
         if grid:
             return grid
-        if menu := _loose_lists(image):
+        if checks := _checkboxes(image):
+            return checks
+        if menu := _loose_lists(image, words):
             return menu
     text = [" ".join(w[4] for w in row).strip() for row in words]
     text = [

@@ -26,6 +26,8 @@ export const correctionSchema = z.object({
   prompt: z.string().trim().min(1).max(12000),
   options: z.array(line).min(2).max(10),
   rows: z.array(line).max(24),
+  choicesByRow: z.array(z.array(line).min(2).max(10)).min(1).max(24).optional(),
+  context: z.string().trim().max(4200).optional(),
   keys: z.array(z.string().regex(/^[A-J]$/)).min(1).max(24),
   evidence: z.string().trim().max(2600),
   url: z.string().trim().max(800),
@@ -37,6 +39,25 @@ export const correctionSchema = z.object({
   if (entry.keys.some(key => key.charCodeAt(0) - 65 >= entry.options.length)) {
     fail('La solución hace referencia a una opción que falta.');
   }
+  if (entry.choicesByRow) {
+    const groups = entry.choicesByRow;
+    if (entry.kind !== 'table' || entry.rows.length !== groups.length ||
+        Math.max(...groups.map(group=>group.length)) !== entry.options.length) {
+      fail('Cada lista necesita sus propias opciones.');
+    }
+    if (groups.some(group => new Set(group.map(value=>value.normalize().replace(/\s+/g,' '))).size !== group.length)) {
+      fail('Evita las opciones repetidas dentro de la misma lista.');
+    }
+    if (groups.some((group,i) => !entry.keys[i] || entry.keys[i].charCodeAt(0)-65 >= group.length)) {
+      fail('Comprueba que cada solución esté en su lista.');
+    }
+    if (entry.context) {
+      const fields = [...entry.context.matchAll(/\[\[(\d+)\]\]/g)].map(match=>Number(match[1]));
+      if (fields.length !== groups.length || groups.some((_,i)=>!fields.includes(i+1))) {
+        fail('El texto debe tener un hueco numerado por cada lista.');
+      }
+    }
+  } else if (entry.context) fail('El texto con huecos solo se usa con listas.');
   const selection = entry.kind === 'choice' || entry.kind === 'zones';
   if (entry.kind === 'zones') {
     if (!entry.zones || entry.zones.length !== entry.options.length || !distinctZones(entry.zones)) {
@@ -47,7 +68,7 @@ export const correctionSchema = z.object({
     fail('La solución contiene letras repetidas.');
   }
   if (selection && entry.rows.length) fail('No se necesitan filas para un test.');
-  if (!selection && (entry.rows.length < 2 || entry.rows.length !== entry.keys.length)) {
+  if (!selection && (entry.rows.length < (entry.choicesByRow ? 1 : 2) || entry.rows.length !== entry.keys.length)) {
     fail('Indica una solución para cada fila.');
   }
   if (entry.kind === 'order' && entry.rows.length !== entry.options.length) fail('Ordena todas las opciones.');

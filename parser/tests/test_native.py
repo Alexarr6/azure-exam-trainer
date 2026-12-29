@@ -221,3 +221,85 @@ def test_separate_embedded_tables_on_one_page_keep_their_own_rows(tmp_path):
     ]
     assert first["remaining"] == []
     assert first["tables"] == both["tables"] and both["remaining"] == [1]
+
+
+def test_inline_fields_replace_arrows_without_repeating_the_options():
+    from graphics.raster import Box
+    from graphics.rehearsal import menu_context
+
+    words = [
+        [
+            (14, 25, 48, 38, "Choose"),
+            (110, 25, 121, 38, "v"),
+            (144, 25, 165, 38, "from"),
+            (215, 25, 225, 38, "v"),
+        ],
+        [(62, 50, 93, 64, "North"), (191, 50, 210, 64, "Lake")],
+        [(62, 70, 93, 80, "South"), (191, 70, 210, 80, "Hill")],
+    ]
+    text = menu_context(words, [Box(54, 39, 124, 96), Box(180, 39, 236, 96)], ["Choose", "from"])
+    assert text.strip() == "Choose [[1]] from [[2]]"
+    assert not menu_context(words, [Box(54, 39, 124, 96)], ["Choose"])
+
+
+@ocr
+def test_unruled_numbers_preserve_small_digits_in_distinct_fields():
+    from graphics.rehearsal import _loose_lists
+
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=400, height=320)
+        for top, caption, entries in (
+            (10, "Wind", ["0", "1", "2", "3"]),
+            (168, "Rain", ["1", "4", "5", "8"]),
+        ):
+            page.draw_rect((289, top, 380, top + 140), color=(0.89, 0.89, 0.91))
+            page.insert_text((32, top + 18), caption, fontsize=15)
+            for i, text in enumerate(entries):
+                page.insert_text(
+                    (300, top + 46 + 26 * i), text, fontsize=15, color=(0.32, 0.32, 0.32)
+                )
+        im = Raster(page.get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5)))
+        result = _loose_lists(im)
+        assert result["rows"] == ["Wind", "Rain"]
+        assert result["choices"] == [["0", "1", "2", "3"], ["1", "4", "5", "8"]]
+
+
+@ocr
+def test_checkbox_groups_offer_independent_labels_and_never_treat_a_tick_as_a_key():
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=450, height=185)
+        for group, (label, items) in enumerate(
+            [("Seasons", ["Autumn", "Spring", "Winter"]), ("Terrain", ["Ocean", "Hill"])]
+        ):
+            y = 44 + group * 80
+            page.insert_text((18, y - 6), label, fontsize=12)
+            for i, text in enumerate(items):
+                left = 18 + 130 * i
+                page.draw_rect((left, y, left + 15, y + 15), width=1.3)
+                page.insert_text((left + 21, y + 12), text, fontsize=12)
+                if i == 1:
+                    page.draw_line((left + 3, y + 3), (left + 10, y + 10))
+        blank = Raster(page.get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5)))
+        result = read_form(blank, {"kind": "image", "slots": []}, "Choose all that apply.")
+        assert result["kind"] == "checks"
+        assert result["rows"] == ["Seasons", "Terrain"]
+        assert result["choices"] == [["Autumn", "Spring", "Winter"], ["Ocean", "Hill"]]
+        assert "keys" not in result
+
+
+def test_a_dropdown_arrow_is_not_a_label():
+    from graphics.rehearsal import _bands
+    from graphics.raster import Box
+
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=108, height=203)
+        page.draw_rect((4, 4, 104, 199))
+        for y in (43, 82, 121, 160):
+            page.draw_line((4, y), (104, y))
+        page.draw_line((58, 4), (58, 43), width=1.5)
+        page.draw_polyline([(65, 9), (81, 34), (98, 9)], fill=(0, 0, 0))
+        for i in range(4):
+            page.insert_text((19, 69 + 39 * i), str(i + 3), fontsize=18)
+        blank = Raster(page.get_pixmap())
+        cells = _bands(blank, Box(4, 4, 105, 200))
+        assert len(cells) == 4 and cells[0].top > 43

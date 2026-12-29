@@ -9,6 +9,8 @@ import { correctionSchema, officialLink, optionLabel, type Correction } from '@/
 import type { Exercise } from '@/lib/native';
 import type { StudyQuestion } from '@/lib/study';
 
+type EditorKind = Correction['kind'] | 'menu';
+
 function entries(text: string) {
   return text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 }
@@ -17,9 +19,12 @@ export function RevisionEditor({ question,exercise }: { question: StudyQuestion;
   const revision = question.revision;
   const activity = question.activity;
   const nativeOptions = exercise?.choices.length === 1 ? exercise.choices[0] : undefined;
-  const nativeKind = exercise?.kind === 'grid' ? 'table' : exercise?.kind === 'match' ? 'match' :
+  const nativeKind = exercise?.kind === 'menu' ? 'menu' : exercise?.kind === 'grid' ? 'table' : exercise?.kind === 'match' ? 'match' :
     exercise?.kind === 'sequence' && exercise.rows.length === nativeOptions?.length ? 'order' : undefined;
-  const [kind, setKind] = useState<Correction['kind']>(revision?.kind ?? nativeKind ?? (activity ? formKind(activity) : 'choice'));
+  const [kind, setKind] = useState<EditorKind>(revision?.choicesByRow ? 'menu' :
+    revision?.kind ?? nativeKind ?? (activity ? formKind(activity) : 'choice'));
+  const [lists,setLists] = useState(() => exercise?.kind === 'menu' ? exercise.choices.map(g=>g.join('\n')) : []);
+  const [context,setContext] = useState(exercise?.context ?? '');
   const [zones,setZones] = useState<Zone[]>(revision?.zones ?? []);
   const [prompt, setPrompt] = useState(question.questionText);
   const [choices, setChoices] = useState((nativeOptions ?? question.options.map((o,i) => !revision && activity ? optionName(activity,i) : o.text)).join('\n'));
@@ -29,15 +34,19 @@ export function RevisionEditor({ question,exercise }: { question: StudyQuestion;
   const [message, setMessage] = useState('');
   const [suggestion, setSuggestion] = useState('');
   const [busy, setBusy] = useState(false);
-  const options = kind === 'zones' ? zones.map((_,i)=>'Zona ' + optionLabel(i)) : entries(choices);
+  const labels = entries(tasks);
+  const groups = kind === 'menu' ? labels.map((_,i)=>entries(lists[i] ?? '')) : [];
+  const options = kind === 'menu' ? Array.from({length:Math.max(0,...groups.map(g=>g.length))},(_,i)=>'Posición '+optionLabel(i)) :
+    kind === 'zones' ? zones.map((_,i)=>'Zona ' + optionLabel(i)) : entries(choices);
   const rows = kind === 'choice' || kind === 'zones' ? [] : kind === 'order' ?
-    options.map((_, i) => 'Paso ' + (i + 1)) : entries(tasks);
+    options.map((_, i) => 'Paso ' + (i + 1)) : labels;
   const disputed = question.flags.includes('library-conflict') || question.flags.includes('superseded');
   const article = question.referencesRaw?.split('\n').find(officialLink);
   async function assist() {
     setBusy(true);
     try {
-      const result = await contrastLocally({ prompt, options, evidence });
+      const values = kind === 'menu' ? groups.map((group,i)=>labels[i]+' · '+group.join(' / ')) : options;
+      const result = await contrastLocally({ prompt, options: values, evidence });
       setSuggestion(result || 'Este navegador no tiene un modelo local listo para usar. Puedes seguir con la revisión manual.');
     } catch {
       setSuggestion('No se pudo consultar la IA de este dispositivo. La revisión manual sigue disponible.');
@@ -65,7 +74,8 @@ export function RevisionEditor({ question,exercise }: { question: StudyQuestion;
     if (busy) return;
     const data = new FormData(e.currentTarget);
     const keys = String(data.get('keys') ?? '').toUpperCase().split(/[,; \n/]+/).filter(Boolean);
-    const draft = correctionSchema.safeParse({ kind, prompt, options, rows, keys, evidence, url,
+    const draft = correctionSchema.safeParse({ kind:kind==='menu'?'table':kind, prompt, options, rows, keys, evidence, url,
+      ...(kind === 'menu' ? {choicesByRow:groups, context:context.trim() || undefined} : {}),
       ...(kind === 'zones' ? { zones } : {}) });
     if (!draft.success) {
       setMessage(draft.error.issues.find(i => i.code === 'custom')?.message ??
@@ -85,9 +95,10 @@ export function RevisionEditor({ question,exercise }: { question: StudyQuestion;
     <form onSubmit={submit}>
       <fieldset disabled={busy} className="editor-fields">
         <label>Tipo de ejercicio
-          <select value={kind} onChange={e => setKind(e.target.value as Correction['kind'])}>
+          <select value={kind} onChange={e => setKind(e.target.value as EditorKind)}>
             <option value="choice">Test de una o varias respuestas</option>
             <option value="table">Tabla de opciones</option>
+            <option value="menu">Listas con opciones distintas</option>
             <option value="match">Emparejar elementos</option>
             <option value="order">Ordenar pasos</option>
             {activity && <option value="zones">Hotspot · zonas de imagen</option>}
@@ -96,11 +107,30 @@ export function RevisionEditor({ question,exercise }: { question: StudyQuestion;
         <label>Enunciado
           <textarea required maxLength={12000} value={prompt} rows={4} onChange={e => setPrompt(e.target.value)} />
         </label>
-        {kind === 'zones' ? <ZoneEditor id={question.id} zones={zones} onChange={setZones} /> :
+        {kind === 'menu' ? <>
+          <label>Nombres de las listas, uno por línea
+            <textarea required value={tasks} rows={3} maxLength={29000} onChange={event=>setTasks(event.target.value)} />
+          </label>
+          {labels.slice(0,24).map((name,i)=><div className="list-editor" key={i}>
+            <label>{name} · una opción por línea
+              <textarea rows={Math.min(7,Math.max(2,groups[i].length))} maxLength={12010} value={lists[i] ?? ''} required
+                onChange={event=>{
+                  const next = [...lists];
+                  next[i] = event.target.value;
+                  setLists(next);
+                }}/>
+            </label>
+            <div className="labels">{groups[i].slice(0,10).map((text,j)=>
+              <span key={j}><b>{optionLabel(j)}</b> {text}</span>)}</div>
+          </div>)}
+          <label>Texto opcional con huecos [[1]], [[2]]…
+            <textarea maxLength={4200} rows={3} value={context} onChange={e=>setContext(e.target.value)}/>
+          </label>
+        </> : kind === 'zones' ? <ZoneEditor id={question.id} zones={zones} onChange={setZones} /> :
           <label>Opciones, una por línea y sin la letra
           <textarea required maxLength={12010} value={choices} rows={5} placeholder={'Primera opción\nSegunda opción'} onChange={e => setChoices(e.target.value)} />
         </label>}
-        {options.length > 0 && <div className="labels">{options.slice(0,10).map((text,i)=>
+        {kind !== 'menu' && options.length > 0 && <div className="labels">{options.slice(0,10).map((text,i)=>
           <span key={i}><b>{optionLabel(i)}</b> {text}</span>)}</div>}
         {(kind === 'table' || kind === 'match') && <label>Filas o destinos, uno por línea
           <textarea rows={3} value={tasks} onChange={e => setTasks(e.target.value)} required maxLength={29000}/>

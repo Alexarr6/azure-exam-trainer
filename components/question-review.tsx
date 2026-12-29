@@ -80,8 +80,8 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
         {references.map(page=><SourceViewer key={page} id={documentId} page={page} total={pages}/>)}
       </div>}
       {!!parts.length && !reader.waiting && <Excerpts key={parts.join('-')} id={question.id} parts={parts} onReady={setLoaded} />}
-      {!graded && <p className="note"><Icon name="info" size={18}/><span><strong>Sin nota.</strong> {exercise?.rehearsal
-        ? 'Puedes practicar. La solución de este ejercicio todavía no está verificada.'
+      {!graded && <p className="note"><Icon name="info" size={18}/><span><strong>Sin nota.</strong> {exercise?.rehearsal && !question.conflicts?.length
+        ? 'Puedes practicar. Contrasta los datos dudosos con el original antes de confirmar una solución.'
         : reviewMessage(question)}</span></p>}
       {question.conflicts?.length && !practice ? <div className="related">
         {question.conflicts.map((item, index) => <Link key={index} prefetch={false} className="text-button"

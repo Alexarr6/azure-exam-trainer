@@ -1,15 +1,18 @@
 import { z } from 'zod';
 import { destinationName, optionCount, optionName } from '@/lib/activity';
 import { activeGraphic, type StudyQuestion } from '@/lib/study';
+import { questionFormat } from '@/lib/formats';
 
 const text = z.string().max(1200);
 const formSchema = z.object({
-  kind: z.enum(['grid','menu','sequence','match','subset','words']),
+  kind: z.enum(['grid','menu','sequence','match','subset','words','checks']),
   rows: z.array(text).min(1).max(80),
-  choices: z.array(z.array(text).min(2).max(10)).max(24),
+  choices: z.array(z.array(text).min(1).max(16)).max(24),
   context: z.string().max(4200).optional(),
 }).strict().refine(({kind,rows,choices}) => {
   if (kind === 'words') return !choices.length && rows.every(r => !!r.trim());
+  if (kind === 'checks') return rows.length === choices.length && choices.every(g=>g.every(s=>!!s.trim()));
+  if (choices.some(g=>g.length < 2 || g.length > 10)) return false;
   if (rows.length > 24 || choices.length !== (kind === 'menu' ? rows.length : 1)) return false;
   return (kind !== 'sequence' && kind !== 'subset') || rows.length <= choices[0].length;
 });
@@ -50,20 +53,53 @@ function idList(question: StudyQuestion, count: number) {
   return Array.from({length:count}, (_,i) => question.options[i]?.id ?? 'try-' + i);
 }
 
+export function writtenForm(q: StudyQuestion): NativeForm | undefined {
+  if (q.revision || !q.needsReview || q.activity?.slots.length) return;
+  const format = questionFormat(q);
+  const prompt = q.questionText;
+  if (format === 'hotspot' && !q.options.length) {
+    const choices: string[][] = [];
+    const context = prompt.replace(/\[([^\[\]]{3,400})\]/g, (original,body:string) => {
+      const group = body.split(/\s*\|\s*/);
+      if (group.length < 2 || group.length > 10 || group.some(s=>!s.trim()) ||
+          new Set(group).size !== group.length) return original;
+      choices.push(group);
+      return '[['+choices.length+']]';
+    });
+    if (choices.length && choices.length<=24 && context.length<=4200) {
+      return { kind:'menu', rows:choices.map((_,i)=>'Lista '+(i+1)), choices, context };
+    }
+    const parts = prompt.split(/\b(?:answer area|hot area|área de respuesta)\s*:\s*/i);
+    if (parts.length === 2 && parts[1].trim() && parts[1].length <= 1200 &&
+        /\b(?:words?|palabras?|phrases?|frases?|tokens?)\b/i.test(parts[0])) {
+      return {kind:'words',rows:[parts[1]],choices:[]};
+    }
+  }
+  if (format === 'placement' && q.options.length >= 2 && q.options.length <= 10 &&
+      /\b(?:in (?:the )?(?:correct |proper )?order(?! to\b)|in sequence|ordena\w*|en (?:el )?orden)\b/i.test(prompt) &&
+      !/\b(?:select|choose|pick|which|elige|selecciona)\s+(?:the\s+)?(?:\d+|two|three|four|five|six|dos|tres|cuatro|cinco|seis)\b/i.test(prompt) &&
+      q.options.every(o=>o.text.trim()) && new Set(q.options.map(o=>o.text)).size===q.options.length) {
+    return {kind:'sequence',rows:q.options.map((_,i)=>'Paso '+(i+1)),choices:[q.options.map(o=>o.text)]};
+  }
+}
+
 export function nativeExercise(q: StudyQuestion, form?: NativeForm): Exercise | undefined {
   const edit = q.revision;
   if (edit) {
     if (!edit.rows.length) return;
     return {
-      kind: edit.kind === 'order' ? 'sequence' : edit.kind === 'table' ? 'grid' : 'match',
-      rows: edit.rows, choices:[edit.options], ids:idList(q,edit.options.length),
+      kind: edit.choicesByRow ? 'menu' : edit.kind === 'order' ? 'sequence' : edit.kind === 'table' ? 'grid' : 'match',
+      rows: edit.rows, choices:edit.choicesByRow ?? [edit.options], ids:idList(q,edit.options.length),
+      context: edit.context,
       incomplete: false, rehearsal: false,
     };
   }
   const graphic = activeGraphic(q);
   if (!graphic) {
-    if (!form || q.options.length || !q.needsReview) return;
-    const type = form.kind === 'menu' ? 'Lista' : form.kind === 'sequence' ? 'Paso' :
+    const written = writtenForm(q);
+    if (written && (!form || form.kind === 'words')) form = written;
+    if (!form || (q.options.length && form !== written) || !q.needsReview) return;
+    const type = form.kind === 'checks' ? 'Grupo' : form.kind === 'menu' ? 'Lista' : form.kind === 'sequence' ? 'Paso' :
       form.kind === 'grid' ? 'Fila' : form.kind === 'subset' ? 'Selección' : 'Destino';
     const rows = form.rows.map((r,i) => r.trim() || type+' '+(i+1));
     const choices = form.choices.map(group => group.map((s,i) => s.trim() || 'Opción '+(i+1)));

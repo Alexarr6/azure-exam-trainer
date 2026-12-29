@@ -13,10 +13,10 @@ from .continuation import locate_blank
 from .exercise import PLACEMENT
 from .grid import matrix
 from .menu import menus
-from .rehearsal import rehearse
+from .rehearsal import menu_context, rehearse
 from .raster import Box, Raster, MAX_PIXELS
 from .tables import read_table, read_window
-from .transcribe import read_strips
+from .transcribe import read_strips, lines, words_for
 
 
 def _pixels(image, zone):
@@ -119,7 +119,14 @@ def read_form(image, activity, prompt):
     labels, choices = result
     if len(labels) != len(rows) or not any(text for group in choices for text in group):
         return
-    return {"kind": kind, "rows": labels, "choices": choices}
+    form = {"kind": kind, "rows": labels, "choices": choices}
+    if kind == "menu" and (
+        not all(labels) or any(abs(a[0].top - b[0].top) < 10 for a, b in zip(rows, rows[1:]))
+    ):
+        frames = [Box(r[0].left, max(0, r[0].top - r[0].h), r[0].right, r[-1].bottom) for r in rows]
+        if context := menu_context(lines(words_for(image)), frames, labels):
+            form["context"] = context
+    return form
 
 
 def _bounded(page, rect):

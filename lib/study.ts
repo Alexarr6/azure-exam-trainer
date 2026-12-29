@@ -47,6 +47,7 @@ export function activeGraphic(question: StudyQuestion) {
   const { activity, revision } = question;
   if (!activity?.slots.length) return;
   if (!revision) return activity;
+  if (revision.choicesByRow) return;
   const rows = activity.kind === 'subset' ? 0 : activity.slots.length;
   const options = activity.cards.length || Math.max(...activity.slots.map(line => line.length));
   if (revision.kind === formKind(activity) && revision.rows.length === rows && revision.options.length === options) return activity;
@@ -73,7 +74,8 @@ export function canGrade(question: StudyQuestion) {
     const keys = rowKeys(question);
     if (responseRows(question) !== keys.length || question.finalAnswer !== keys.join(',')) return false;
     return keys.every((key, index) => question.options.some(o => o.label === key) &&
-      (!graphic || key.charCodeAt(0) - 65 < optionCount(graphic, index)));
+      (!graphic || key.charCodeAt(0) - 65 < optionCount(graphic, index)) &&
+      (!question.revision?.choicesByRow || key.charCodeAt(0) - 65 < (question.revision.choicesByRow[index]?.length ?? 0)));
   }
   const keys = question.finalAnswer.split(/[,/ ]+/).filter(Boolean);
   const correct = question.options.filter(option => option.isCorrect);
@@ -85,7 +87,7 @@ export function evaluate(question: StudyQuestion, selected: string[]): Answer {
   if (!canGrade(question)) return { selected, outcome: 'review' };
   if (responseRows(question)) {
     const keys = rowKeys(question);
-    const unordered = question.activity?.kind === 'subset';
+    const unordered = !question.revision && question.activity?.kind === 'subset';
     const right = selected.length === keys.length && keys.every((key, index) =>
       question.options.some(option => option.label === key &&
         (unordered ? selected.includes(option.id) : option.id === selected[index])));
@@ -123,17 +125,24 @@ export function readProgress(questions: StudyQuestion[], value: string | null) {
     const draft = ids.length === 1 && typeof ids[0] === 'string' && ids[0].startsWith('draft:') && ids[0].length <= 1206;
     if (review && (!ids.length || (question.options.length < 2 && draft) ||
         (!question.options.length && ids.length <= 512 &&
-         ids.every(id => typeof id === 'string' && /^(?:try-\d|word-\d{1,2}-\d{1,4})?$/.test(id))))) {
+         ids.every(id => typeof id === 'string' && /^(?:try-\d|word-\d{1,2}-\d{1,4}|check-\d{1,2}-\d{1,2})?$/.test(id))))) {
       attempts[question.id] = {selected:ids,outcome:'review'};
       continue;
     }
     const rows = responseRows(question);
+    if (review && !rows && questionFormat(question)==='placement' && ids.length===question.options.length &&
+        ids.every(id=>id==='' || question.options.some(o=>o.id===id)) &&
+        new Set(ids.filter(Boolean)).size === ids.filter(Boolean).length) {
+      attempts[question.id] = {selected:ids,outcome:'review'};
+      continue;
+    }
     const validCount = rows ? ids.length === rows : (ids.length > 0 || !canGrade(question)) && new Set(ids).size === ids.length;
     const valid = ids.every((id,i) => {
       const col = question.options.findIndex(option => option.id === id);
       const graphic = activeGraphic(question);
       if (!id && rows && !canGrade(question)) return true;
-      return col >= 0 && (!graphic || col < optionCount(graphic,i));
+      return col >= 0 && (!graphic || col < optionCount(graphic,i)) &&
+        (!question.revision?.choicesByRow || col < (question.revision.choicesByRow[i]?.length ?? 0));
     });
     if (validCount && valid) {
       attempts[question.id] = evaluate(question, ids);

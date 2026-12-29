@@ -17,7 +17,7 @@ export function identity(question: StudyQuestion) {
   const stem = clean(question.questionText);
   const prompt = activity && !question.revision ? question.sharedStem ?? printedPrompt(stem) : printedList(stem);
   return JSON.stringify([prompt, question.options.map(o => clean(o.text)),
-    shape, fields, question.revision?.zones ?? [], question.printedVariant]);
+    shape, fields, question.revision?.zones ?? [], question.revision?.choicesByRow ?? [], question.revision?.context, question.printedVariant]);
 }
 
 export function uniqueQuestions(questions: StudyQuestion[]) {
@@ -51,7 +51,7 @@ function textualSolution(q: StudyQuestion) {
 function selectedKey(q: StudyQuestion) {
   if (responseRows(q)) {
     const keys = rowKeys(q);
-    return (q.activity?.kind === 'subset' ? [...keys].sort() : keys).join(',');
+    return (!q.revision && q.activity?.kind === 'subset' ? [...keys].sort() : keys).join(',');
   }
   return q.options.filter(o => o.isCorrect).map(o => o.label).join(',');
 }
