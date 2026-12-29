@@ -375,3 +375,25 @@ progress::-moz-progress-bar { background: var(--blue); }
   .light, .cancel { padding-inline: 12px; font-size: 14px; }
   .toolbar .button svg { display: none; }
 }
+
+.document-actions { margin: auto; width: min(440px, 100% - 32px); padding: 22px 24px 26px; border: 0; border-radius: 20px; color: var(--ink); }
+.document-actions::backdrop { background: rgb(13 27 60 / 45%); }
+.document-actions h2 { margin: 10px 0; }
+.document-actions p { margin: 14px 0; font-size: 15px; }
+.document-actions .actions { margin: 8px 0 0; width: 100%; padding: 0; justify-content: flex-end; gap: 8px; }
+.document-operations { margin-top: 20px; }
+.document-operations button { padding: 14px 0; display: flex; align-items: center; gap: 12px; width: 100%; font-weight: 600; border-top: 1px solid var(--line); }
+.document-operations button svg:last-child { margin-left: auto; }
+.document-operations .remove { color: var(--red); }
+.document-operations button:hover { background: var(--canvas); }
+.button.danger { background: var(--red); color: white; }
+.library-change { display: flex; align-items: center; gap: 10px; padding: 12px 0; color: var(--green); overflow-wrap: anywhere; }
+.trash { margin-top: 16px; }
+.trash summary { display: flex; width: fit-content; min-height: 44px; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; font-size: 15px; }
+.trash[open] summary svg:last-child { transform: rotate(90deg); }
+.trash .document-row { padding-block: 14px; }
+@media (max-width: 700px) {
+  .document-row .document-actions .button { flex: auto; }
+  .document-row > .actions { gap: 7px; }
+  .document-row > .actions .button { font-size: 14px; padding-inline: 8px; }
+}

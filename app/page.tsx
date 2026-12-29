@@ -6,12 +6,12 @@ import { librarySummary } from '@/lib/catalog';
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const { documents, banks } = await librarySummary();
+  const { documents, banks, archived } = await librarySummary();
   return (
     <div className={documents.length ? 'populated' : undefined}>
       <UploadForm groups={banks.map(bank => bank.name)} />
       <Banks banks={banks} />
-      <Library documents={documents} />
+      <Library documents={documents} archived={archived} />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { refreshReading } from '@/app/documents/edit';
 
-export function ReadingUpdate({ id, available }: { id: string; available: boolean }) {
+export function ReadingUpdate({ id, stamp, available }: { id: string; stamp: string; available: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -17,14 +17,14 @@ export function ReadingUpdate({ id, available }: { id: string; available: boolea
     <button className="button secondary" type="button" disabled={busy} onClick={async () => {
       setBusy(true);
       setMessage('Leyendo el PDF. Deja abierta esta pestaña.');
-      const result = await refreshReading(id).catch(() => 'error');
+      const result = await refreshReading(id, stamp).catch(() => 'error');
       if (result === 'ok') router.refresh();
       setMessage(result === 'ok' ? 'Lectura actualizada.' : result === 'changed'
-        ? 'No coinciden el archivo o las posiciones de las preguntas. Se ha conservado la lectura anterior.'
+        ? 'No se pudo verificar el archivo o conservar las correcciones. Se ha conservado la lectura anterior.'
         : result === 'busy' ? 'Hay otra lectura en curso. Inténtalo en un momento.'
         : 'No se pudo actualizar. Se ha conservado la lectura anterior.');
       setBusy(false);
-    }}>Actualizar lectura</button>
+    }}>Reindexar</button>
     {message && <p role="status">{message}</p>}
   </section>;
 }

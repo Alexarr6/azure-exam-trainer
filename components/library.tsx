@@ -1,15 +1,17 @@
 'use client';
 
 import Link from 'next/link';
+import { DocumentActions } from '@/components/document-actions';
 import { useState } from 'react';
 import { Icon } from '@/components/ui';
-import type { listDocuments } from '@/lib/documents';
+import type { librarySummary } from '@/lib/catalog';
 
-type Documents = Awaited<ReturnType<typeof listDocuments>>;
+type LibraryData = Pick<Awaited<ReturnType<typeof librarySummary>>, 'documents' | 'archived'>;
 
 const date = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Madrid' });
 
-export function Library({ documents }: { documents: Documents }) {
+export function Library({ documents, archived }: LibraryData) {
+  const [message, setMessage] = useState('');
   const [search, setSearch] = useState('');
   const filtered = documents.filter(doc => `${doc.title} ${doc.fileName} ${doc.group}`.toLowerCase().includes(search.trim().toLowerCase()));
 
@@ -23,6 +25,7 @@ export function Library({ documents }: { documents: Documents }) {
           </label>
         )}
       </div>
+      {message && <p role="status" className="library-change"><Icon name="check" size={18}/>{message}</p>}
       <ul className="sheet document-list">
         {filtered.map(doc => {
           const ready = doc.uniqueCount;
@@ -42,6 +45,7 @@ export function Library({ documents }: { documents: Documents }) {
               <div className="actions">
                 <Link className="button secondary" href={review} prefetch={false}>Repasar</Link>
                 {ready > 0 && <Link className="button primary" href={`/practice?documentId=${doc.id}`} prefetch={false}>Practicar <Icon name="right" size={17} /></Link>}
+                <DocumentActions source={doc} onDone={setMessage} />
               </div>
             </li>
           );
@@ -59,6 +63,15 @@ export function Library({ documents }: { documents: Documents }) {
         )}
         {!filtered.length && !!documents.length && <li className="empty" role="status">No hay documentos con ese nombre.</li>}
       </ul>
+      {archived.length > 0 && <details className="trash">
+        <summary><Icon name="trash" size={18}/> Papelera ({archived.length}) <Icon name="next" size={16}/></summary>
+        <ul className="sheet document-list">
+          {archived.map(doc => <li className="document-row" key={doc.id}>
+            <div className="doc-copy"><h3>{doc.title}</h3></div>
+            <DocumentActions archived source={doc} onDone={text => {setMessage(text); setSearch('');}}/>
+          </li>)}
+        </ul>
+      </details>}
       <p className="privacy"><Icon name="lock" size={15} /> Tus PDF se procesan y se guardan en este servidor privado.</p>
     </section>
   );

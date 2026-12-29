@@ -1,3 +1,4 @@
+import { activeQuestion } from '@/lib/archive';
 import type { Prisma } from '@prisma/client';
 import { correctionSchema, savedCorrection } from '@/lib/review';
 import { readingActivity } from '@/lib/reading';
@@ -9,7 +10,7 @@ export async function recordCorrection(id: string, version: string, draft: unkno
   const parsed = correctionSchema.safeParse(draft);
   if (draft !== null && !parsed.success) return false;
   const row = await prisma.question.findUnique({
-    where: { id }, select: { documentId: true, updatedAt: true, confidenceReasons: true },
+    where: { id, ...activeQuestion }, select: { documentId: true, updatedAt: true, confidenceReasons: true },
   });
   if (!row || row.updatedAt.toISOString() !== version) return false;
   if (parsed.success && parsed.data.kind === 'zones' && !readingActivity(row.confidenceReasons)) return false;
@@ -22,7 +23,7 @@ export async function recordCorrection(id: string, version: string, draft: unkno
   const keep = reasons.filter(r => !(r && typeof r === 'object' && 'code' in r && r.code === 'manual-correction'));
   const overlay = parsed.success ? [{ code: 'manual-correction', severity: 'info', correction: parsed.data }] : [];
   const changed = await prisma.question.updateMany({
-    where: { id, updatedAt: row.updatedAt },
+    where: { id, ...activeQuestion, updatedAt: row.updatedAt },
     data: {
       updatedAt: new Date(Math.max(Date.now(), row.updatedAt.getTime() + 1)),
       manuallyEdited: parsed.success,

@@ -1,3 +1,4 @@
+import { isArchived } from '@/lib/archive';
 import { unlink } from 'node:fs/promises';
 import { NextResponse } from 'next/server';
 import { getDocument, persistParsedDocument } from '@/lib/documents';
@@ -49,6 +50,9 @@ export async function POST(request: Request) {
     if (!validSignature(bytes)) return problem('El contenido del archivo no parece un PDF.');
     const hash = sha256(bytes);
     const existing = await prisma.document.findUnique({ where: { sha256: hash } });
+    if (existing && isArchived(existing.notes)) {
+      return problem('Este PDF está en la papelera. Restáuralo en Mi biblioteca y elige «Reindexar» para volver a leerlo.', 409);
+    }
     if (existing && existing.status !== 'parse_failed' && existing.detectedCount > 0) {
       const warnings = existing.notes?.split('\n')
         .filter(line => /^Pages (?:read with OCR|without readable text): \d+$/.test(line));

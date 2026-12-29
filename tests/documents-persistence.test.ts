@@ -540,3 +540,72 @@ it('keeps the catalog readable beyond a thousand questions across documents', as
   expect(result.document(source.id)?.uniqueCount).toBe(1152);
   expect(result.banks.find(b=>b.name==='SYNTHETIC')?.playable).toHaveLength(1152);
 });
+
+describe('private library maintenance', () => {
+  async function example(key: string) {
+    const source = question({questionText: 'Which flag has a blue square?'});
+    const second = question({sourceOrdinal:2, questionText:'What does the compass show?'});
+    const doc = await persistParsedDocument({
+      title:'Islands ' + key, fileName:'map.pdf', filePath:'map.pdf', examCode:key, sha256:key,
+      payload:{...payload([source, second]), parserVersion:'0.3.0'},
+    });
+    return { doc, source, second };
+  }
+
+  it('removes an entire document from all study routes without changing its records and restores it once', async () => {
+    const { librarySummary } = await import('@/lib/catalog');
+    const { getDocument } = await import('@/lib/documents');
+    const { setArchived } = await import('@/lib/archive');
+    const { recordCorrection } = await import('@/lib/corrections');
+    const { readPreview } = await import('@/app/documents/source');
+    const { doc } = await example('ISLANDS');
+    const copy = await getDocument(doc.id);
+    const item = copy!.questions[0];
+    const version = doc.updatedAt.toISOString();
+    expect(await setArchived(doc.id, 'stale', true)).toBe(false);
+    expect(await setArchived(doc.id, version, true)).toBe(true);
+    expect(await setArchived(doc.id, version, false)).toBe(false);
+    expect(await getDocument(doc.id)).toBeNull();
+    const library = await librarySummary();
+    expect(library.documents.some(d => d.id === doc.id)).toBe(false);
+    expect(library.banks.some(b => b.name === 'ISLANDS')).toBe(false);
+    const archived = library.archived.find(d => d.id === doc.id)!;
+    expect(archived.title).toBe(doc.title);
+    expect(await readPreview(doc.id, {kind:'page',index:1})).toBeNull();
+    expect(await recordCorrection(item.id, item.version!, {kind:'choice', prompt:item.questionText,
+      options:['Blue','Orange'], rows:[], keys:['B'], url:'', evidence:''})).toBe(false);
+    expect(await setArchived(doc.id, archived.stamp, false)).toBe(true);
+    expect((await getDocument(doc.id))!.questions).toEqual(copy!.questions);
+    expect((await prisma.document.findUniqueOrThrow({where:{id:doc.id}})).notes).toEqual(doc.notes);
+  });
+
+  it('reindexes added or dropped fragments without losing source rows, edits, or the document group', async () => {
+    const { saveReading } = await import('@/lib/reading');
+    const { getDocument } = await import('@/lib/documents');
+    const { recordCorrection } = await import('@/lib/corrections');
+    const { doc, second } = await example('COMPASS');
+    const initial = (await getDocument(doc.id))!.questions;
+    const edited = initial[1];
+    const correction = {kind:'choice',prompt:'Which direction is shown?',options:['North','West'],
+      rows:[],keys:['A'],url:'',evidence:''};
+    expect(await recordCorrection(edited.id, edited.version!, correction)).toBe(true);
+    const reading = (questions: typeof second[]) => ({...payload(questions),parserVersion:'0.4.0'});
+    const kept = { ...second, sourceOrdinal:1 };
+    const extra = question({sourceOrdinal:2, questionText:'When was the map drawn?'});
+    expect(await saveReading(doc.id,'COMPASS',reading([extra]))).toBe(false);
+    expect(await saveReading(doc.id,'COMPASS',reading([{...kept,sourcePage:2}]))).toBe(false);
+    expect(await saveReading(doc.id,'COMPASS',reading([kept]))).toBe(true);
+    const result = (await getDocument(doc.id))!;
+    expect(result.questions.map(q=>q.id)).toEqual([edited.id]);
+    expect(result.questions[0].sourceOrdinal).toBe(1);
+    expect(result.questions[0].revision?.keys).toEqual(['A']);
+    expect(result.group).toBe('COMPASS');
+    expect(await prisma.question.findUnique({where:{id:initial[0].id}})).toBeTruthy();
+    expect(await saveReading(doc.id,'COMPASS',reading([kept,extra]))).toBe(true);
+    const before = (await getDocument(doc.id))!;
+    expect(before.questions.map(q=>q.questionText)).toEqual([correction.prompt,extra.questionText]);
+    expect(await saveReading(doc.id,'COMPASS',reading([kept,extra]))).toBe(true);
+    expect((await getDocument(doc.id))!.questions.map(q=>q.id)).toEqual(before.questions.map(q=>q.id));
+    expect(await prisma.question.count({where:{documentId:doc.id}})).toBe(3);
+  });
+});

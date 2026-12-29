@@ -94,7 +94,7 @@ def normalize_with_sources(
         )
 
     result = ParsedDocument(
-        parser_version="0.3.0",
+        parser_version="0.4.0",
         metrics=ParseMetrics(
             page_count=len(document.pages),
             question_count=len(questions),

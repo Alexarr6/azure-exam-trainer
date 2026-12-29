@@ -1,3 +1,4 @@
+import { activeQuestion, isArchived } from '@/lib/archive';
 import { formatCounts } from '@/lib/formats';
 import type { Prisma } from '@prisma/client';
 import { buildBank, groupName, uniqueQuestions } from '@/lib/bank';
@@ -8,7 +9,7 @@ import { canGrade, studyQuestion, type StudyQuestion } from '@/lib/study';
 
 const documentFields = {
   id: true, title: true, examCode: true, fileName: true, pageCount: true, createdAt: true,
-  notes: true, parserVersion: true,
+  notes: true, parserVersion: true, updatedAt: true,
 } satisfies Prisma.DocumentSelect;
 
 const questionFields = {
@@ -23,8 +24,9 @@ type Row = Prisma.QuestionGetPayload<{ select: typeof questionFields }> & { opti
 async function snapshot() {
   const [documents, questions, options] = await prisma.$transaction([
     prisma.document.findMany({ select: documentFields, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] }),
-    prisma.question.findMany({ select: questionFields, orderBy: { sourceOrdinal: 'asc' } }),
+    prisma.question.findMany({ where: activeQuestion, select: questionFields, orderBy: { sourceOrdinal: 'asc' } }),
     prisma.option.findMany({
+      where: { question: activeQuestion },
       select: { id: true, questionId: true, label: true, text: true, isCorrect: true },
       orderBy: { displayOrder: 'asc' },
     }),
@@ -63,13 +65,17 @@ function project(doc: Source, row: Row): StudyQuestion {
 }
 
 export async function catalog() {
-  const sources = await snapshot();
+  const all = await snapshot();
+  const sources = all.filter(doc => !isArchived(doc.notes));
+  const archived = all.filter(doc => isArchived(doc.notes)).map(doc => ({
+    id: doc.id, title: doc.title, stamp: doc.updatedAt.toISOString(),
+  }));
   const grouped = new Map<string, StudyQuestion[]>();
   for (const doc of sources) {
     const name = groupName(doc.examCode);
     if (!grouped.has(name)) grouped.set(name, []);
     const items = grouped.get(name)!;
-    for (const row of doc.questions) items.push(project(doc, row));
+    items.push(...doc.questions.map(row => project(doc, row)).sort((a,b) => a.sourceOrdinal - b.sourceOrdinal));
   }
   const banks = [...grouped].map(([name, records]) => {
     const bank = buildBank(records);
@@ -91,7 +97,7 @@ export async function catalog() {
     const unique = uniqueQuestions(questions);
     return {
       id: doc.id, title: doc.title, fileName: doc.fileName, pageCount: doc.pageCount, createdAt: doc.createdAt,
-      group: groupName(doc.examCode), version: doc.parserVersion,
+      group: groupName(doc.examCode), version: doc.parserVersion, stamp: doc.updatedAt.toISOString(),
       detectedCount: questions.length,
       conflicts, uniqueCount: unique.length, formats: formatCounts(unique),
       lowConfidenceCount: questions.filter(q => !canGrade(q)).length,
@@ -105,13 +111,13 @@ export async function catalog() {
     }));
     return { ...doc, notes: sources.find(d => d.id === id)?.notes, questions };
   }
-  return { documents, banks, document };
+  return { documents, banks, document, archived };
 }
 
 export async function librarySummary() {
-  const { documents, banks } = await catalog();
+  const { documents, banks, archived } = await catalog();
   return {
-    documents,
+    documents, archived,
     banks: banks.map(({ title, id, name, records, playable, groups, conflicts, documents }) => ({
       title, id, name, groups, conflicts, documents, count: records.length, uniqueCount: playable.length,
       formats: formatCounts(playable), manual: playable.filter(q => q.revision).length,
