@@ -16,7 +16,7 @@ Select a certification bank or a document. Offer shuffled or ordered rounds and 
 
 ## Interaction
 
-Server components own document access. Browser state handles the import queue, filters, drafts, dialogs and progress. Server actions validate edits. Private same-origin image requests render only validated pages or stored windows. On a failed load, retry twice, then offer a manual retry. Expose interactive image controls after successful decoding and preserve keyboard alternatives. Use 44 px controls, visible keyboard focus, a skip link, live feedback and non-color state cues. Provide fallback text and the PDF viewer when context or AI is unavailable. The narrow layout stacks actions and keeps long file names inside the viewport. No hover-only actions. Avoid animation when reduced motion is requested.
+Server components own document access. Browser state handles the import queue, filters, drafts, dialogs and progress. Server actions validate edits. Private same-origin image requests render only validated pages or stored windows. On a failed load, retry twice, then offer a manual retry. Render text controls independently of image previews. Only manually marked image zones need the image to decode. Preserve keyboard alternatives. Use 44 px controls, visible keyboard focus, a skip link, live feedback and non-color state cues. Provide fallback text and the PDF viewer when context or AI is unavailable. The narrow layout stacks actions and keeps long file names inside the viewport. No hover-only actions. Avoid animation when reduced motion is requested.
 
 ## Native answers and library maintenance
 

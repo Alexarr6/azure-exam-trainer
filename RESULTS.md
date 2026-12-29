@@ -1,5 +1,13 @@
 # Verification notes
 
+## Azure Trainer 0.4.0
+
+- Passed TypeScript, ESLint, 94 web tests, the standalone Next.js build and both Ruff checks. The parser passed 249 tests with five upstream SWIG deprecation warnings. Test databases were disposable and isolated.
+- Checked radio grids, independent dropdowns, multiple checkboxes, selectable words, card placement and keyboard alternatives. Tested swapping placed cards by dragging, clearing a slot, switching a grid choice and retrying one item. Reloading preserved checked responses. Verified small layouts at 320, 375 and 390 CSS pixels in a desktop browser. These checks do not replace testing on a physical touch device.
+- Verified trash, restore, conflict and group visibility, stale writes and manual corrections on synthetic data. Checked reindexing with missing and new rows and rejected a shifted graphic with an unchanged prompt. The schema and dependencies are unchanged.
+- Checked synthetic page continuations, repeated headers, incomplete last choices, trailing blank pages and the boundary between two questions. Separate fixtures cover overlapping backgrounds, scanned captions, unruled and ruled tables, inline menus and ambiguous regions.
+- A focused check of 40 previously extracted examples across two overlapping documents produced 40 usable control structures in the display and selection code and 31 supporting tables. Of those items, 38 required review. This is a targeted diagnostic sample, with possible duplicates. It measures neither accuracy of individual OCR labels nor unique question yield. No new corpus-wide benchmark was run. No private material or extracted labels are included here.
+
 ## Azure Trainer 0.3.0
 
 - Passed type checking, ESLint, standalone Next.js build and 79 web tests. The local parser passed 197 tests with five upstream SWIG deprecation warnings. Both Ruff checks passed.

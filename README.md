@@ -28,18 +28,31 @@ Open [Azure Trainer on localhost](http://127.0.0.1:8782). Use `TRAINER_PORT=8783
 
 A grade measures agreement with the source. The application cannot certify that a publisher's key is correct. It never uses a majority vote to resolve disagreement. Conflict detection and selection run at read time within a group. Unassigned files share one bank. Adding a document can change the next practice selection without changing previous source records. Refresh an open session after importing other material.
 
-### Working with images and repeated questions
+### Interactive questions
 
-- Answer a grid or a list by selecting one region per row. Drag a card or select the card and then its destination. Selectors provide an alternative to pointing. Required exhibits load before scoring. The solution view becomes available after checking the response.
-- The parser looks for a blank area and a compatible solved area. It checks row labels, option counts, placement and visual marks. Unsupported layouts and incomplete evidence remain reviewable. Add a table, matching, ordering or image-zone correction when you know the intended structure.
+- Open **Interactivas sin nota** in a document row to go straight to exercises that need review. **Practicar** uses questions with a verified answer. **Repasar** also lets you answer exercises that cannot yet be scored.
+- Select a choice in each row, check multiple boxes, tap individual words or fill the gaps in a sentence. A selection updates the sentence immediately. Drag a card by its handle, or select it and then activate its destination with a tap, click or keyboard. **Usar listas desplegables** provides the same placements without dragging.
+- **Limpiar respuesta** clears the current selection. After checking, **Volver a intentar** opens that question again and leaves the other responses intact.
+- Text controls and tables are built on demand from the question side. Some scans have uncertain labels. Compare them with **Original** before confirming a correction. Unrecognized diagrams stay available as references. If the controls cannot be recovered, record a free-text response or open **Corregir o completar** in review.
+- Scoring is a separate step. The reader needs an explicit key, compatible printed solution marks, an unambiguous linked source or a manual correction. Recovering a button or label alone never establishes the answer.
+
+### Banks and corrections
+
 - Practice uses one representative per prompt, ordered options and response shape. It normalizes spacing and some print layout differences. Graphic comparisons also use the blank image. Related wordings may remain separate. A missing key requires a matching, unambiguous source in the group. A similar question number alone cannot supply an answer.
 - Corrections are stored separately from source fields. A documented correction with a Microsoft Learn link and supporting explanation can resolve a dispute. The reviewer is responsible for checking the link. An optional browser-local writing assistant only runs with an already available model. It cannot change a grade.
-- For a 0.2.0 import, use **Actualizar lectura** to reprocess the saved PDF. It requires the same file hash, page count, record positions and matching text anchors. A failed check leaves the previous reading intact. Original records remain stored separately. Back up the volume before upgrading.
+
+### Managing a source
+
+Use the three-dot menu in **Mi biblioteca**. Every operation requires confirmation.
+
+- **Mover a la papelera** takes a source out of the library, practice and conflict checks. **Papelera** → **Restaurar** brings it back with its group, file, reading and corrections. This is reversible and does not free disk space. Restore an archived file before trying to import the same bytes.
+- **Reindexar** rereads the selected PDF locally. Existing files are never reindexed on startup. The reader verifies the file hash, page count, document version and the identity and location of edited questions before committing a new reading. It retires unmatched unedited fragments, keeps the original records and stops if a correction could be lost. Back up the entire stopped volume before an upgrade.
+- The display reader can recover a missing control from the current page or up to three subsequent pages in an older entry. It requires a unique prompt and a boundary before the solution. A new import or an explicit reindex also checks page continuations and omits clearly unfinished end fragments. A missing key on its own does not discard an otherwise complete item.
 
 ## Privacy and storage
 
 - This is a **single-user** application. The local Compose configuration publishes only on `127.0.0.1`. Keep it on a trusted machine. Do not expose it directly to the internet.
-- A named Docker volume, `library`, holds the SQLite database and original PDFs under `/data`. The image initializes a missing database from a blank template. It does not migrate an existing library. Reuploading the same bytes opens the existing document.
+- A named Docker volume, `library`, holds the SQLite database and original PDFs under `/data`. The image initializes a missing database from a blank template. It does not migrate an existing library. Reuploading the same bytes opens the active document or asks you to restore it from the trash.
 - `docker compose stop` and `docker compose start` leave the library intact. Keep the same Compose project name when updating. Back up the entire stopped volume before changing versions. Removing the volume removes the library.
 - Progress is stored separately in browser local storage. Clearing site data or changing devices loses the local resume point. Preview images are rendered on demand. The browser never receives a server filesystem path.
 - The web flow uses only local extraction. Optional provider integrations in the development CLI have separate configuration and can send data off the machine. Keep study material, credentials, preview images, databases and derived datasets out of Git and Docker build contexts.
@@ -59,7 +72,7 @@ The web upload route validates file size and PDF signature, computes a content h
 | Upload | One PDF per request, up to 64 MiB per file |
 | Document | 1,500 pages, 8 million recognized characters, 5,000 candidates |
 | OCR | Up to 40 qualifying image pages, plus at most 96 bounded regions within a 120 megapixel budget per PDF |
-| Time | Five minutes per import, 20 seconds per preview |
+| Time | Five minutes per import or reindex, 20 seconds per preview or exercise reader request |
 
 Password-protected files are rejected. Sparse, complex multi-column or image-heavy layouts can lose structure. Split large scans into smaller PDFs. OCR needs corroboration or manual review. The application reads printed keys and visible marks. It does not solve the exam or invent absent answers. See the [evaluation protocol](docs/benchmark-policy.md).
 
