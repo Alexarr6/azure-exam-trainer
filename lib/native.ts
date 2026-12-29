@@ -39,17 +39,16 @@ function promptBeforeForm(prompt: string, form?: NativeForm) {
   if (!header || !header.index || header.index < 20) return prompt;
   const title = prompt.slice(0, header.index).trim();
   const body = prompt.slice(header.index + header[0].length).trim();
+  if (!/[.!?]\s*$/.test(title)) return prompt;
   if (!body) return title;
-  if (!/\b(?:hot area|answer area|área de respuesta)\s*:/i.test(header[0]) &&
-      !/\b(?:point|punto|area|respuesta)[.!:]\s*$/i.test(title)) return prompt;
   const labels = [...form.rows, ...form.choices.flat()].filter(label => label.trim());
   const compact = (value:string) => value.toLocaleLowerCase().replace(/[^\p{L}\d]/gu,'');
   const target = compact(body);
   const related = labels.filter(label => compact(label).length >= 3 && target.includes(compact(label)));
   if (related.length < 2) return prompt;
   const tokens = new Set(labels.flatMap(label => label.toLocaleLowerCase().match(/[\p{L}\d]+/gu) ?? []));
-  const unknown = (body.toLocaleLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []).filter(word=>!tokens.has(word));
-  if (unknown.some(word=>word.length >= 9) || unknown.length > Math.max(2,related.length)) return prompt;
+  const content = body.toLocaleLowerCase().match(/[\p{L}\d]+/gu) ?? [];
+  if (content.some(word=>!tokens.has(word) && !/^[vyw]$/.test(word))) return prompt;
   return title;
 }
 

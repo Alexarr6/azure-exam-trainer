@@ -475,3 +475,49 @@ def test_full_page_backing_does_not_replace_inner_controls(tmp_path, digital):
         assert q["activity"]["keys"] == [1, 0, 1]
     else:
         assert q["needsReview"] and not q["activity"]["keys"]
+
+
+@pytest.mark.parametrize(
+    "placeholder",
+    [
+        "You need to monitor the",
+        "Which of the following routes reaches a station?",
+        "¿Cuál de las siguientes opciones es correcta?",
+    ],
+)
+def test_an_empty_last_page_cannot_finish_a_cut_off_prompt(tmp_path, placeholder):
+    path = paper(
+        tmp_path,
+        [
+            [
+                (38, "Question 1\nWhich way?\nA. Left\nB. Right\nAnswer: A"),
+                (527, "Question 2\n" + placeholder),
+            ],
+            [],
+        ],
+    )
+    result = study.parse(str(path))
+    assert len(result["questions"]) == 1
+    assert "Discarded incomplete fragments: 1" in result["metrics"]["warnings"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "A. Bay\nB. Harbour\nAnswer: A",
+        "Answer: B",
+        "Other data that should remain visible.",
+        image("A diagram with relevant instructions"),
+    ],
+)
+def test_trailing_page_with_content_is_never_assumed_to_be_empty(tmp_path, extra):
+    path = paper(
+        tmp_path,
+        [[(525, "Question 3\nWhich of the following routes reaches a station?")], [(45, extra)]],
+    )
+    result = study.parse(str(path))
+    [item] = result["questions"]
+    assert item["sourcePage"] == 1
+    if isinstance(extra, str) and extra.startswith("A."):
+        assert [o["text"] for o in item["options"]] == ["Bay", "Harbour"]
+        assert item["finalAnswer"] == "A"

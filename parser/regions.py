@@ -297,9 +297,15 @@ def _cut_off(candidate, q, pdf):
     if candidate.answer_keys or _answer_boundary(candidate.blocks, False):
         return False
     last = candidate.blocks[-1]
-    if last.page_number != len(pdf) or not last.bbox:
+    if not last.bbox or not 1 <= last.page_number <= len(pdf):
         return False
-    page = pdf[-1]
+    if len(pdf) - last.page_number > 3:
+        return False
+    for index in range(last.page_number, len(pdf)):
+        page = pdf[index]
+        if page.get_text("words") or page.get_image_info() or page.get_drawings():
+            return False
+    page = pdf[last.page_number - 1]
     if any(
         pymupdf.Rect(item["bbox"]).y1 > last.bbox.y + last.bbox.height
         for item in page.get_image_info()
@@ -310,6 +316,16 @@ def _cut_off(candidate, q, pdf):
     if q["options"]:
         return len(q["options"]) == 1 or not q["options"][-1]["text"].strip()
     stem = q["questionText"].strip()
+    if re.search(
+        r"\b(?:which of the following|which of these options|cu[aá]l(?:es)? de las siguientes opciones)\b",
+        stem,
+        re.I,
+    ):
+        return (
+            not any(b.page_number != last.page_number for b in candidate.blocks)
+            and len(stem.splitlines()) == 1
+            and not re.search(r"[:;]|\b(?:or|o)\b", stem, re.I)
+        )
     if stem.endswith("?"):
         return False
     return bool(

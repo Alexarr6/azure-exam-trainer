@@ -158,6 +158,10 @@ describe('old forms embedded in OCR text',()=>{
     expect(promptForDisplay(different,data)).toBe(different.questionText);
     const regular=source('Choose the answer area for Colour and Surface. Red and Blue.');
     expect(promptForDisplay(regular,data)).toBe(regular.questionText);
+    const imperative=source('Pick a suitable value in the answer area');
+    expect(promptForDisplay(imperative,data)).toBe(imperative.questionText);
+    const hidden=source(prompt+' Answer Area: Colour Red Blue not Surface Stone Water Wood');
+    expect(promptForDisplay(hidden,data)).toBe(hidden.questionText);
   });
 
   it('turns printed placeholders into independent inline choices and keeps free text intact',()=>{
