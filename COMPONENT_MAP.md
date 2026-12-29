@@ -19,3 +19,5 @@ The shell, library and page wrappers own navigation and data reads. Only interac
 - Source context owns pre-answer crops. The full-page viewer remains a separate explicit action.
 - The correction editor owns the local draft and evidence. The server validates edits and keeps extraction records intact.
 - Structured responses use native selectors for each row and offer drag and drop as a convenience.
+
+Native answer controls share the existing question selection state. A server-only reader resolves labels for the current exercise. The original viewer remains a reference. Library actions submit versioned changes, and the server owns membership of each bank.

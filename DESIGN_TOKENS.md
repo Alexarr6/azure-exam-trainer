@@ -8,3 +8,5 @@
 - Keep shared values in app/globals.css. Use CSS only for focus, responsive layout and reduced motion.
 
 Certification counts and queue badges use tabular figures. Use the existing accent for the active bank, teal for ready material and amber for unresolved records. Long labels wrap. Match and reorder controls have a keyboard and touch equivalent.
+
+Exercise rows and destinations use the existing light blue selection surface and a visible focus ring. Pair colors with text or a checked state. On compact screens stack each statement above its choices and keep card titles readable without zoom. A destructive-looking library action uses the error color only inside confirmation.

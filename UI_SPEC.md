@@ -17,3 +17,9 @@ Select a certification bank or a document. Offer shuffled or ordered rounds and 
 ## Interaction
 
 Server components own document access. Browser state handles the import queue, filters, drafts, dialogs and progress. Server actions validate edits. Private same-origin image requests render only validated pages or stored windows. On a failed load, retry twice, then offer a manual retry. Expose interactive image controls after successful decoding and preserve keyboard alternatives. Use 44 px controls, visible keyboard focus, a skip link, live feedback and non-color state cues. Provide fallback text and the PDF viewer when context or AI is unavailable. The narrow layout stacks actions and keeps long file names inside the viewport. No hover-only actions. Avoid animation when reduced motion is requested.
+
+## Native answers and library maintenance
+
+In review and practice the learner first reads the prompt and relevant data. The answer surface is made of text, radio groups, checkboxes, lists and movable cards. Place a card by dragging, or pick a card and activate a destination. Always support changing and clearing a selection before submission. A source scan belongs in an optional comparison view. A required diagram remains visible as supporting context. Never present an empty interactive surface. Uncertain readings offer an ungraded attempt and a path to manual correction. Missing keys cannot become scores through text recognition.
+
+Use the current library route and a document-specific actions dialog. Removing a document requires confirmation, immediately excludes it from practice, conflicts and review after a successful server response, and allows restoration in the same library. Reindexing always requires a separate explicit action, preserves source identity and protects manual edits. Display pending, stale, busy and failure states. Keep archived originals private. Never schedule a reindex when visiting the library.
