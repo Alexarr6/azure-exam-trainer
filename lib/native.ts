@@ -29,6 +29,23 @@ export type NativeData = z.infer<typeof nativeSchema>;
 export type NativeForm = z.infer<typeof formSchema>;
 export type Exercise = NativeForm & { ids: string[]; incomplete: boolean; rehearsal: boolean };
 
+export function promptForDisplay(question: StudyQuestion, data?: NativeData | null) {
+  if (!data || question.revision) return question.questionText;
+  const groups = data.tables.map(table => table.flat());
+  if (data.form?.kind === 'grid') groups.push([...data.form.choices[0], ...data.form.rows]);
+  let prompt = question.questionText;
+  for (const cells of groups) {
+    if (cells.length < 4 || cells.some(cell=>!cell.trim())) continue;
+    const phrase = cells.join(' ').trim().replace(/\s+/g,' ');
+    const flat = prompt.trim().replace(/\s+/g,' ');
+    const start = (' '+flat+' ').indexOf(' '+phrase+' ');
+    if (start < 0 || flat.indexOf(phrase,start+1) >= 0) continue;
+    const shortened = (flat.slice(0,start)+flat.slice(start+phrase.length)).replace(/\s+/g,' ').trim();
+    if (shortened.length >= 12) prompt=shortened;
+  }
+  return prompt;
+}
+
 function idList(question: StudyQuestion, count: number) {
   return Array.from({length:count}, (_,i) => question.options[i]?.id ?? 'try-' + i);
 }

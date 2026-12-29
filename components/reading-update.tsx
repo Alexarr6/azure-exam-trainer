@@ -15,6 +15,7 @@ export function ReadingUpdate({ id, stamp, available }: { id: string; stamp: str
       <p>Vuelve a buscar opciones e imágenes en tu PDF. Se conservan el original y tus correcciones.</p>
     </div>
     <button className="button secondary" type="button" disabled={busy} onClick={async () => {
+      if (!window.confirm('¿Volver a leer solo este PDF? Si no podemos conservar tus correcciones, mantendremos la lectura anterior.')) return;
       setBusy(true);
       setMessage('Leyendo el PDF. Deja abierta esta pestaña.');
       const result = await refreshReading(id, stamp).catch(() => 'error');

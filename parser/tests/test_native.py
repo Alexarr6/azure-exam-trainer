@@ -73,8 +73,8 @@ def test_old_entry_recovers_the_blank_only_after_a_unique_prompt_match(tmp_path)
         tmp_path,
         [
             [(510, "Question 16\n" + prompt)],
-            [(60, "The description continues."), (96, image())],
-            [(100, "Additional observations.")],
+            [(60, "The description continues."), (96, image("Map of the route"))],
+            [(100, "Additional observations."), (160, image())],
             [(20, sheet().tobytes()), (160, "Answer:"), (196, image("Confidential solution text"))],
         ],
     )
@@ -82,6 +82,7 @@ def test_old_entry_recovers_the_blank_only_after_a_unique_prompt_match(tmp_path)
         result = describe(pdf, {"sourcePage": 1, "prompt": prompt})
     assert result["formPage"] == 4
     assert result["referencePages"] == [2]
+    assert result["tables"] == [[["Fjord", "15"], ["Plateau", "26"]]]
     assert result["form"]["kind"] == "grid"
     assert result["form"]["choices"] == [["High", "Low"]]
     assert "keys" not in result["form"] and "Confidential" not in str(result)
@@ -122,3 +123,101 @@ def test_image_only_entry_recovers_ungraded_native_controls(tmp_path):
     form = read_form(blank, {"kind": "image", "slots": []}, "HOTSPOT")
     assert form["kind"] == "grid"
     assert len(form["rows"]) == 3 and "keys" not in form
+
+
+def _grid_page(tmp_path, rows, *, interactive=False, ruled=True):
+    path = tmp_path / "geometry.pdf"
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        prompt = (
+            "HOTSPOT - Select a column for each statement."
+            if interactive
+            else "Use the following table to compare the values."
+        )
+        page.insert_text((32, 42), "Question 4\n" + prompt)
+        for i, row in enumerate(rows):
+            for j, text in enumerate(row):
+                x, y = 32 + j * 144, 90 + i * 36
+                if ruled:
+                    page.draw_rect((x, y, x + 144, y + 36))
+                if text:
+                    page.insert_text((x + 4, y + 22), text)
+        if not interactive:
+            page.insert_text((32, 305), "Which is higher?\nA. Pine\nB. Oak")
+        page.insert_text((32, 370), "Answer:" if interactive else "Answer: B")
+        page.insert_text((32, 412), "Hidden material")
+        pdf.save(path)
+    return path
+
+
+@pytest.mark.parametrize("ruled", [True, False])
+def test_native_text_tables_stay_rectangular_without_ocr(tmp_path, monkeypatch, ruled):
+    import study
+
+    monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
+    rows = [["Tree", "Average height"], ["Pine", "15 m"], ["Oak", "28 m"]]
+    path = _grid_page(tmp_path, rows, ruled=ruled)
+    [q] = study.parse(str(path))["questions"]
+    with pymupdf.open(path) as pdf:
+        result = describe(pdf, {"prompt": q["questionText"], "windows": q["regions"]})
+    assert result["tables"] == [rows]
+    assert not result["remaining"]
+    assert "Hidden" not in str(result)
+
+
+def test_native_vector_grid_has_controls_but_no_inferred_answer(tmp_path, monkeypatch):
+    import study
+
+    monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
+    rows = [
+        ["Observation", "True", "False"],
+        ["The road is closed", "", ""],
+        ["It is raining", "", ""],
+    ]
+    path = _grid_page(tmp_path, rows, interactive=True)
+    [q] = study.parse(str(path))["questions"]
+    assert q["needsReview"] and not q["finalAnswer"]
+    with pymupdf.open(path) as pdf:
+        data = describe(
+            pdf, {"prompt": q["questionText"], "windows": q["regions"], "sourcePage": 1}
+        )
+    assert data["form"] == {
+        "kind": "grid",
+        "rows": ["The road is closed", "It is raining"],
+        "choices": [["True", "False"]],
+    }
+    assert not data["tables"] and not data["remaining"]
+
+
+def test_partial_vector_table_is_not_rewritten_as_a_complete_one(tmp_path):
+    path = _grid_page(tmp_path, [["Animal", "Habitat"], ["Wolf", ""], ["Whale", "Sea"]])
+    with pymupdf.open(path) as pdf:
+        data = describe(pdf, {"windows": [{"page": 1, "top": 42, "bottom": 280}]})
+    assert not data["tables"] and data["remaining"] == [1]
+
+
+def _ruled_image():
+    with pymupdf.open() as small:
+        page = small.new_page(width=340, height=110)
+        for i, row in enumerate([["Hill", "Depth"], ["Pine", "Low"], ["Lake", "High"]]):
+            for j, value in enumerate(row):
+                x, y = 4 + j * 166, 4 + i * 34
+                page.draw_rect((x, y, x + 166, y + 34))
+                page.insert_text((x + 10, y + 23), value, fontsize=14)
+        return page.get_pixmap(matrix=pymupdf.Matrix(2, 2)).tobytes()
+
+
+@ocr
+def test_separate_embedded_tables_on_one_page_keep_their_own_rows(tmp_path):
+    path = paper(
+        tmp_path, [[(40, _ruled_image()), (185, image()), (365, image("Different diagram"))]]
+    )
+    with pymupdf.open(path) as pdf:
+        first = describe(pdf, {"windows": [{"page": 1, "top": 35, "bottom": 298}]})
+        both = describe(pdf, {"windows": [{"page": 1, "top": 35, "bottom": 510}]})
+    assert first["tables"] == [
+        [["Hill", "Depth"], ["Pine", "Low"], ["Lake", "High"]],
+        [["Fjord", "15"], ["Plateau", "26"]],
+    ]
+    assert first["remaining"] == []
+    assert first["tables"] == both["tables"] and both["remaining"] == [1]

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import pymupdf
 
 from graphics.exercise import add_exercise
+from graphics.tables import borderless
 
 from parser_normalizer.assembly import ANSWER, assemble_question_candidate
 from parser_normalizer.segmentation import OPTION, EXPLICIT, QuestionCandidate
@@ -81,6 +82,9 @@ def _has_exhibit(pdf, areas, cache, inspect_grid):
                 return True
         if not inspect_grid:
             continue
+        clip = pymupdf.Rect(0, top, page.rect.width, bottom)
+        if borderless(page.get_text("words", clip=clip)):
+            return True
         horizontal = set()
         vertical = set()
         for drawing in page.get_drawings():
@@ -233,6 +237,9 @@ def _enrich(pdf, candidate, q, cache, tessdata, budget, next_marker):
         if windows and add_exercise(
             pdf, candidate, q, windows, cache, stop, next_marker, warnings, budget
         ):
+            return
+        if windows and len(windows) <= 3 and _has_exhibit(pdf, windows, cache, True):
+            q["regions"] = windows
             return
     if not visual and options_missing:
         if stop and stop.bbox and warnings <= {"options-missing", "final-answer-unmapped"}:

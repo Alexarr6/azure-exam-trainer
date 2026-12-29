@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { questionFormat, formatNames } from '@/lib/formats';
 import { Comparison, Figure, location } from '@/components/graphic-exercise';
 import { DataTables, NativeExercise, useExercise } from '@/components/native-exercise';
-import { nativeExercise } from '@/lib/native';
+import { nativeExercise, promptForDisplay } from '@/lib/native';
 import { RevisionEditor } from '@/components/revision-editor';
 import { Excerpts } from '@/components/excerpts';
 import { SourceViewer } from '@/components/source-viewer';
@@ -24,6 +24,7 @@ type Props = {
 
 export function QuestionReview({ question, answer, documentId, pages, practice, onCheck }: Props) {
   const [loaded, setLoaded] = useState(false);
+  const [compare, setCompare] = useState(false);
   const reader = useExercise(question);
   const exercise = nativeExercise(question, reader.data?.form);
   const [picked, setPicked] = useState<string[]>([]);
@@ -39,6 +40,7 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
   const fields = responseRows(question);
   const complete = fields ? selected.length === fields && selected.every(Boolean) : !!selected.length;
   const parts = reader.data?.remaining ?? Array.from({length:question.excerptCount ?? 0},(_,i)=>i+1);
+  const originals = Array.from({length:question.excerptCount ?? 0},(_,i)=>i+1).filter(part=>!parts.includes(part));
   const wait = reader.waiting || (!!question.requiredExcerpt && !!parts.length && !loaded);
   const validOptions = question.options.length > 1;
   const solution = graded && reveal && fields ? rowKeys(question).map(key =>
@@ -63,17 +65,24 @@ export function QuestionReview({ question, answer, documentId, pages, practice, 
         {source && pages > 0 && <SourceViewer id={documentId} page={source} total={pages} />}
       </div>
       {question.documentTitle && practice && <p className="origin">{question.documentTitle}</p>}
-      <div className="stem" id="stem"><FormattedExamText text={question.questionText} /></div>
+      <div className="stem" id="stem"><FormattedExamText text={promptForDisplay(question,reader.data)} /></div>
       {reader.waiting && <p className="exercise-loading" role="status">Preparando datos y opciones…</p>}
       {reader.failed && <p className="note">No se han podido leer todas las etiquetas.
         <button type="button" className="text-button" onClick={reader.retry}>Reintentar</button></p>}
       {reader.data && <DataTables tables={reader.data.tables}/>}
+      {!!reader.data?.tables.length && !!originals.length &&
+        <details className="comparison" onToggle={event=>setCompare(event.currentTarget.open)}>
+          <summary>Contrastar datos con el original</summary>
+          {compare && <Excerpts id={question.id} parts={originals}/>}
+        </details>}
       {!!references.length && <div className="source-list">
         <span>Material de la pregunta</span>
         {references.map(page=><SourceViewer key={page} id={documentId} page={page} total={pages}/>)}
       </div>}
       {!!parts.length && !reader.waiting && <Excerpts key={parts.join('-')} id={question.id} parts={parts} onReady={setLoaded} />}
-      {!graded && <p className="note"><Icon name="info" size={18}/><span><strong>Sin nota.</strong> {reviewMessage(question)}</span></p>}
+      {!graded && <p className="note"><Icon name="info" size={18}/><span><strong>Sin nota.</strong> {exercise?.rehearsal
+        ? 'Puedes practicar. La solución de este ejercicio todavía no está verificada.'
+        : reviewMessage(question)}</span></p>}
       {question.conflicts?.length && !practice ? <div className="related">
         {question.conflicts.map((item, index) => <Link key={index} prefetch={false} className="text-button"
           href={'/documents/' + item.id + '?item=' + item.ordinal}>Contrastar con {item.title} · pág. {item.page}</Link>)}

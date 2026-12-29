@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { SourceImage } from '@/components/source-image';
 
-export function Excerpts({ id, parts, onReady }: { id: string; parts: number[]; onReady: (ready: boolean) => void }) {
+export function Excerpts({ id, parts, onReady }: { id: string; parts: number[]; onReady?: (ready: boolean) => void }) {
   const loaded = useRef(new Set<number>());
   const [expanded, setExpanded] = useState(false);
 
@@ -19,7 +19,7 @@ export function Excerpts({ id, parts, onReady }: { id: string; parts: number[]; 
           onReady={ready => {
             if (ready) loaded.current.add(i);
             else loaded.current.delete(i);
-            onReady(loaded.current.size === parts.length);
+            onReady?.(loaded.current.size === parts.length);
           }}/>
       )}
     </div>

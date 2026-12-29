@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from statistics import median
 
 import pymupdf
@@ -14,7 +15,8 @@ from .grid import matrix
 from .menu import menus
 from .rehearsal import rehearse
 from .raster import Box, Raster, MAX_PIXELS
-from .transcribe import read_strips, simple_table, words_for
+from .tables import read_table, read_window
+from .transcribe import read_strips
 
 
 def _pixels(image, zone):
@@ -149,26 +151,36 @@ def _recover(pdf, source, result):
     result["form"] = form
     result["formPage"] = blank.page
     covered = source.get("windows", [])
-    pages = sorted(
-        {
-            f.page
-            for f in found[:-1]
-            if not any(
-                area["page"] == f.page
-                and area["top"] <= f.rect.y0 + 1
-                and f.rect.y1 <= area["bottom"] + 1
-                for area in covered
-            )
-        }
-    )
+    pages = set()
+    for index, f in enumerate(found[:-1]):
+        if any(
+            area["page"] == f.page
+            and area["top"] <= f.rect.y0 + 1
+            and f.rect.y1 <= area["bottom"] + 1
+            for area in covered
+        ):
+            continue
+        if index < 3 and (table := read_table(pdf, f)):
+            result["tables"].append(table)
+        else:
+            pages.add(f.page)
     if pages:
-        result["referencePages"] = pages
+        result["referencePages"] = sorted(pages)
 
 
 def describe(pdf, source):
     result = {"tables": [], "remaining": []}
     activity = source.get("activity")
-    if (not activity or activity["kind"] == "image") and source.get("sourcePage"):
+    prompt = source.get("prompt", "")
+    interactive = bool(
+        re.search(
+            r"\b(?:hot\s*(?:spot|area)|answer area|área de respuesta|zona activa|drop.down)\b",
+            prompt,
+            re.I,
+        )
+        or PLACEMENT.search(prompt)
+    )
+    if interactive and (not activity or activity["kind"] == "image") and source.get("sourcePage"):
         _recover(pdf, source, result)
     if activity and not result.get("form"):
         blank = activity["blank"]
@@ -177,20 +189,18 @@ def describe(pdf, source):
         if image and (form := read_form(image, activity, source.get("prompt", ""))):
             result["form"] = form
     for i, area in enumerate(source.get("windows", [])):
-        page = pdf[area["page"] - 1]
-        images = [pymupdf.Rect(item["bbox"]) for item in page.get_image_info()]
-        figures = [
-            r
-            for r in images
-            if r.y0 >= area["top"] - 1
-            and r.y1 <= area["bottom"] + 1
-            and r.height >= 30
-            and r.width >= page.rect.width * 0.18
-        ]
-        if len(figures) == 1:
-            image = _bounded(page, figures[0])
-            if image and (table := simple_table(words_for(image))):
-                result["tables"].append(table)
-                continue
-        result["remaining"].append(i + 1)
+        try:
+            tables, grid, keep = read_window(
+                pdf, area, prompt, interactive and not activity and not result.get("form")
+            )
+        except (ValueError, RuntimeError, OverflowError, pymupdf.mupdf.FzErrorBase):
+            tables, grid, keep = [], None, True
+        if grid:
+            result["form"] = grid
+        if len(result["tables"]) + len(tables) <= 6:
+            result["tables"].extend(tables)
+        else:
+            keep = True
+        if keep:
+            result["remaining"].append(i + 1)
     return result

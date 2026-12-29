@@ -53,17 +53,22 @@ def _trim(image, box):
     for i, line in enumerate(rows):
         if sum(v < 166 for v in line) > box.w * 0.7:
             continue
-        if min(line) < 144:
+        if min(line) < 182:
             ink.append(i)
     if len(ink) < 3:
         return
     top, bottom = min(ink), max(ink) + 1
     cols = list(zip(*rows[top:bottom]))
-    xs = [i for i, c in enumerate(cols) if min(c) < 144]
+    xs = [i for i, c in enumerate(cols) if min(c) < 182]
     if len(xs) < 2:
         return
     left, right = min(xs), max(xs) + 1
-    return Box(box.left + left, box.top + top, box.left + right, box.top + bottom)
+    return Box(
+        box.left + max(0, left - 3),
+        box.top + max(0, top - 4),
+        min(box.right, box.left + right + 3),
+        min(box.bottom, box.top + bottom + 4),
+    )
 
 
 def read_strips(image, boxes):

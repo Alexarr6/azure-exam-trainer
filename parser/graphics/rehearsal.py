@@ -121,7 +121,7 @@ def _bands(image, rect):
     runs = []
     for y, row in enumerate(image.rows(extent), extent.top):
         values = row[: round(0.70 * len(row))]
-        ink = sum(v < 150 for v in values)
+        ink = sum(v < 185 for v in values)
         if ink > len(values) * 0.82:
             ink = sum(v > 170 for v in values)
         if not 1 <= ink <= len(values) * 0.7:
@@ -135,12 +135,18 @@ def _bands(image, rect):
     height = median(run[-1] - run[0] + 1 for run in solid)
     if any(len(run) < height * 0.45 or len(run) > height * 1.65 for run in solid):
         return []
-    return [Box(extent.left, run[0] - 1, extent.right, run[-1] + 2) for run in solid]
+    distance = [b[0] - a[0] for a, b in zip(solid, solid[1:])]
+    if any(not median(distance) * 0.68 <= step <= median(distance) * 1.48 for step in distance):
+        return []
+    return [
+        Box(extent.left, max(extent.top, run[0] - 3), extent.right, min(extent.bottom, run[-1] + 4))
+        for run in solid
+    ]
 
 
 def _loose_lists(image):
     all_frames = []
-    for soft, pale in ((False, 205), (True, 235), (True, 241)):
+    for soft, pale in ((False, 205), (True, 235), (True, 241), (True, 246)):
         for rect in _frames(image, soft, minimum_width=0.06, pale=pale):
             if rect.h < 25 or (rect.w > 0.94 * image.w and rect.h > 0.9 * image.h):
                 continue
